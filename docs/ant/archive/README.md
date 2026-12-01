@@ -69,6 +69,10 @@ Date-specific development history already lives in the canonical daily logs and 
 - [2026-10-07 founder refinement and handoff](../daily/2026-10-07-founder-refinement-and-handoff.md)
 - [Daily-log index](../daily/README.md)
 
+## 2026-11-24–12-01 independent model-review benchmark (fixed ANT commit)
+
+[GPT-5.6 Sol High, GPT-6 Sol High, three GPT-6.2 Sol High runs, and Gemini 4 Hydrogen High — original user-transcribed review texts, prompt, provenance and comparison map](2026-11-24-12-01-model-review-benchmark/README.md) are preserved as **historical model-generated hypotheses, not verified ANT findings or adopted research plans**. Reviews use the same `6dc73380` baseline, but their GitHub-connector and local-Antigravity access paths and timing reports are not strictly comparable.
+
 ## Access policy for Codex and other agents
 
 - **Do not read, search, index, summarize or cite `docs/ant/archive/**` during ordinary ANT implementation, research, planning, or status checks.**
