@@ -1,4 +1,4 @@
-import { StringRenderer, PlateRenderer, SphereRenderer, AntRenderer, SPHERE_MATERIALS } from '../lib/index.js';
+import { StringRenderer, PlateRenderer, SphereRenderer, AntRenderer, AcousticCrustRenderer, SPHERE_MATERIALS } from '../lib/index.js';
 
 const percent = (value) => `${Math.round(value * 100)}%`;
 const strength = { path: 'excitation.strength', label: '타격 강도', min: 0, max: 1, step: .01, format: percent };
@@ -47,6 +47,20 @@ export const demoDefinitions = {
     interaction: false, // This visual experiment has no physical-model pointer adapter.
     update: (controller, time) => controller.update(time),
     controls: []
+  },
+  antCrust: {
+    label: 'ANT Crust', title: 'ANT · Acoustic Crust (Research)', Renderer: AcousticCrustRenderer,
+    description: '연속적인 이방성 광물화·파쇄 지각과 48×48 단일 공진 세계, pre-master 음향 기후 피드백을 결합한 실험 모델입니다.',
+    hint: '개미의 보행 방향과 페로몬 결합으로 지각이 경화되고, 교차 전단과 진동이 미세 균열과 음향 기후를 만듭니다.',
+    canvasDescription: '어두운 색은 축적·소결된 지각, 청록 물결은 물리 진동 기반 음향 기후를 나타냅니다.',
+    audio: false,
+    interaction: false,
+    update: (controller, time) => controller.update(time),
+    controls: [
+      { path: 'crust.climateToAntGain', label: 'Acoustic Climate → Ant', min: -1, max: 1, step: 0.1, format: (v) => v.toFixed(1), help: '양수: 진동에 따른 탐색·지연 증가 / 음수: 진동 교란·이탈 가속 / 0: 개방 루프' },
+      { path: 'crust.climateToCrustGain', label: 'Acoustic Climate → Crust', min: 0, max: 2, step: 0.1, format: (v) => v.toFixed(1), help: '강한 진동의 미세 피로 및 약한 진동의 주변 소결' },
+      { path: 'crust.fatigueGain', label: 'Cross-Shear Fatigue', min: 0, max: 3, step: 0.1, format: (v) => v.toFixed(1) }
+    ]
   }
 };
 

@@ -1,6 +1,8 @@
 export { AudioEngine } from './audio/AudioEngine.js';
 export { AntAudioBridge } from './audio/AntAudioBridge.js';
 export { AntEnvironmentAudioBridge } from './audio/AntEnvironmentAudioBridge.js';
+export { AcousticCrustAudioBridge } from './audio/AcousticCrustAudioBridge.js';
+export { AcousticCrustSolver } from './audio/AcousticCrustSolver.js';
 export { SurfaceAudioBridge } from './audio/SurfaceAudioBridge.js';
 export { compileSurfaceTopology } from './audio/compileSurfaceTopology.js';
 export { StringModel } from './models/string/StringModel.js';
@@ -11,7 +13,10 @@ export { StringInspectorRenderer } from './renderers/StringInspectorRenderer.js'
 export { PlateRenderer } from './renderers/PlateRenderer.js';
 export { SphereRenderer } from './renderers/SphereRenderer.js';
 export { AntRenderer } from './renderers/AntRenderer.js';
+export { AcousticCrustRenderer } from './renderers/AcousticCrustRenderer.js';
 export { AntController } from './agents/ant/AntController.js';
+export { AcousticCrustController } from './agents/ant/AcousticCrustController.js';
+export { AcousticCrustField } from './agents/ant/AcousticCrustField.js';
 export { DynamicSocialGraph } from './agents/ant/DynamicSocialGraph.js';
 export { TemporalSocialTopology } from './agents/ant/TemporalSocialTopology.js';
 export { GaitController } from './agents/ant/GaitController.js';

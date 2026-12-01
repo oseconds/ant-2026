@@ -1,6 +1,6 @@
 import './style.css';
 import { formatSimulationTime } from './lib/utils/simulationTime.js';
-import { Lab, StringInspectorRenderer, SPHERE_MATERIALS } from './lib/index.js';
+import { Lab, modelRegistry, AcousticCrustController, AcousticCrustAudioBridge, StringInspectorRenderer, SPHERE_MATERIALS } from './lib/index.js';
 import { CanvasInteraction } from './demo/CanvasInteraction.js';
 import { demoDefinitions, readPath, patchPath } from './demo/definitions.js';
 import { documentViews } from './demo/documentViews.js';
@@ -23,7 +23,14 @@ export function mountLab(root) {
     </main>`;
   const query = (selector) => root.querySelector(selector);
   const audioStatus = query('#audio-status');
-  const lab = new Lab({ workletBaseUrl: `${import.meta.env.BASE_URL}worklets/` });
+  const demoRegistry = {
+    ...modelRegistry,
+    antCrust: ({ state, audioEngine, workletBaseUrl } = {}) => new AcousticCrustController({
+      state,
+      audioBridge: audioEngine ? new AcousticCrustAudioBridge({ audioEngine, workletBaseUrl }) : null
+    })
+  };
+  const lab = new Lab({ registry: demoRegistry, workletBaseUrl: `${import.meta.env.BASE_URL}worklets/` });
   const savedStates = new Map();
   const events = new AbortController();
   let renderer = null, interaction = null, inspectorRenderer = null, resizeObserver = null;
@@ -31,7 +38,7 @@ export function mountLab(root) {
   let lastAntAudioDiagnosticsRequest = -Infinity;
   let definition = null;
 
-  for (const name of ['ant', 'string', 'plate', 'sphere']) {
+  for (const name of ['ant', 'antCrust', 'string', 'plate', 'sphere']) {
     const item = demoDefinitions[name];
     const button = document.createElement('button');
     button.type = 'button';
@@ -185,7 +192,7 @@ export function mountLab(root) {
     const statusElement = query('#status');
     const isError = Boolean(errorMessage || snapshot.error || snapshot.audio?.error || status === 'error');
     const isLoading = !isError && Boolean(snapshot.audio?.loading || status === 'loading');
-    const antActive = state.model === 'ant' && !isError && !isLoading;
+    const antActive = (state.model === 'ant' || state.model === 'antCrust') && !isError && !isLoading;
     const statusTextValue = errorMessage || snapshot.error || snapshot.audio?.error
       || (snapshot.audio?.loading ? (state.model === 'ant' ? 'Loading audio…' : '오디오 준비 중…')
         : antActive ? '' : statusText[status] || status);
@@ -320,6 +327,25 @@ export function mountLab(root) {
           'candidate-length', 'candidate-contacts', 'candidate-refractory', 'candidate-gap',
           'candidate-ready']) setDebug(key, '—');
       }
+    } else if (state.model === 'antCrust') {
+      const diagnostics = query('#ant-diagnostics');
+      const stats = analysis.crustStats || snapshot.crust?.stats;
+      if (diagnostics && stats) {
+        diagnostics.textContent = `${formatSimulationTime(analysis.simulationTimeMs)} · ${analysis.population} ants / crust ${stats.mineralizedPct}% / fracture ${stats.fracturedPct}% / climate ${stats.meanClimate.toFixed(3)}`;
+      }
+      const setDebug = (name, value) => {
+        const node = query(`[data-ant-debug="${name}"]`);
+        if (node) node.textContent = value;
+      };
+      if (stats) {
+        setDebug('crust-mineral-pct', `${stats.mineralizedPct.toFixed(2)}%`);
+        setDebug('crust-mineral-val', `${stats.meanMineral.toFixed(3)} / ${stats.maxMineral.toFixed(3)}`);
+        setDebug('crust-fracture-pct', `${stats.fracturedPct.toFixed(2)}%`);
+        setDebug('crust-anisotropy', stats.meanAnisotropyOnMineral.toFixed(3));
+        setDebug('crust-climate', `${stats.meanClimate.toFixed(4)} / ${stats.maxClimate.toFixed(4)}`);
+      }
+      const audioWallRatio = snapshot.audio?.diagnostics?.audioWallRatio;
+      setDebug('audio-wall', Number.isFinite(audioWallRatio) ? `${(audioWallRatio * 100).toFixed(1)}%` : '—');
     }
     query('#analysis tbody')?.replaceChildren(...items);
   }

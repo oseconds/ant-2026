@@ -167,5 +167,43 @@ export const documentViews = {
         <tr><th scope="row">Global birth gap</th><td data-ant-debug="candidate-gap">—</td></tr>
         <tr><th scope="row">Birth ready</th><td data-ant-debug="candidate-ready">—</td></tr>
       </tbody></table>
+    </details>`,
+
+  antCrust: `
+    <h2 id="model-title"></h2>
+    <p id="model-description"></p>
+    <figure>
+      <div id="scene" class="scene"></div>
+    </figure>
+    <div data-audio-status></div>
+    <p class="ant-audio-controls"><button type="button" data-action="ant-audio" aria-pressed="false">Audio Off</button>
+      <label for="ant-volume">Volume</label>
+      <input id="ant-volume" type="range" data-action="ant-volume" min="0" max="100" step="1" value="100">
+      <output id="ant-volume-value" for="ant-volume">100%</output></p>
+    <p id="ant-diagnostics" aria-label="Live ANT Crust diagnostics"></p>
+    <fieldset id="ant-crust-controls">
+      <legend>Exploratory Crust & Climate Coupling</legend>
+      ${slot('crust.climateToAntGain')}
+      ${slot('crust.climateToCrustGain')}
+      ${slot('crust.fatigueGain')}
+    </fieldset>
+    <details id="ant-plate-debug">
+      <summary>Crust & Acoustic Debug</summary>
+      <fieldset class="ant-debug-overlays">
+        <legend>Visual layers</legend>
+        <label><input type="checkbox" data-ant-overlay="material" checked> Crust mineral</label>
+        <label><input type="checkbox" data-ant-overlay="fractures" checked> Fractures</label>
+        <label><input type="checkbox" data-ant-overlay="climate" checked> Acoustic climate</label>
+        <label><input type="checkbox" data-ant-overlay="anisotropy"> Grain vectors</label>
+        <label><input type="checkbox" data-ant-overlay="pheromone"> Pheromone</label>
+      </fieldset>
+      <table class="ant-debug-table"><caption>Crust & audio telemetry</caption><tbody>
+        <tr><th scope="row">Mineralized area</th><td data-ant-debug="crust-mineral-pct">—</td></tr>
+        <tr><th scope="row">Mean / max mineral</th><td data-ant-debug="crust-mineral-val">—</td></tr>
+        <tr><th scope="row">Fractured area</th><td data-ant-debug="crust-fracture-pct">—</td></tr>
+        <tr><th scope="row">Mean grain anisotropy</th><td data-ant-debug="crust-anisotropy">—</td></tr>
+        <tr><th scope="row">Mean / max climate</th><td data-ant-debug="crust-climate">—</td></tr>
+        <tr><th scope="row">Audio worklet / wall</th><td data-ant-debug="audio-wall">—</td></tr>
+      </tbody></table>
     </details>`
 };
