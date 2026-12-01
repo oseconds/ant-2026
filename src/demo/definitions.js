@@ -1,4 +1,4 @@
-import { StringRenderer, PlateRenderer, SphereRenderer, AntRenderer, AcousticCrustRenderer, SPHERE_MATERIALS } from '../lib/index.js';
+import { StringRenderer, PlateRenderer, SphereRenderer, AntRenderer, AcousticCrustRenderer, TectonicRenderer, SPHERE_MATERIALS } from '../lib/index.js';
 
 const percent = (value) => `${Math.round(value * 100)}%`;
 const strength = { path: 'excitation.strength', label: '타격 강도', min: 0, max: 1, step: .01, format: percent };
@@ -60,6 +60,20 @@ export const demoDefinitions = {
       { path: 'crust.climateToAntGain', label: 'Acoustic Climate → Ant', min: -1, max: 1, step: 0.1, format: (v) => v.toFixed(1), help: '양수: 진동에 따른 탐색·지연 증가 / 음수: 진동 교란·이탈 가속 / 0: 개방 루프' },
       { path: 'crust.climateToCrustGain', label: 'Acoustic Climate → Crust', min: 0, max: 2, step: 0.1, format: (v) => v.toFixed(1), help: '강한 진동의 미세 피로 및 약한 진동의 주변 소결' },
       { path: 'crust.fatigueGain', label: 'Cross-Shear Fatigue', min: 0, max: 3, step: 0.1, format: (v) => v.toFixed(1) }
+    ]
+  },
+  antTectonic: {
+    label: 'ANT Tectonic', title: 'ANT · Piezo-Tectonic World (Pass 2)', Renderer: TectonicRenderer,
+    description: '반사형 순환 분지 위의 스틱-슬립 지진 연쇄, 진동 전염 각성, 압전 페로몬 탈착, 속도 미분 음향 출력(40×40@9kHz)을 결합한 자유 탐구 모델입니다.',
+    hint: '발걸음이 전단 응력을 축적해 연쇄 미소지진(쌍극자 균열음)을 일으키고, 강한 진동은 기존 페로몬 경로를 지워 군집을 새 영역으로 이동시킵니다.',
+    canvasDescription: '어두운 광물 지각 위에 보라색 변형 응력, 주황빛 단층 균열, 금빛 지진 섬광과 청록 진동장이 표시됩니다.',
+    audio: false,
+    interaction: false,
+    update: (controller, time) => controller.update(time),
+    controls: [
+      { path: 'tectonic.avalancheTransfer', label: 'Avalanche Transfer', min: 0, max: 1.3, step: 0.05, format: (v) => v.toFixed(2), help: '인접 셀로의 응력 재분배 비율 (<1 안정 연쇄, >1 초임계 파쇄 폭주)' },
+      { path: 'tectonic.vibToAntGain', label: 'Vibration → Ant Contagion', min: 0, max: 4.5, step: 0.1, format: (v) => v.toFixed(1), help: '고주파 지각 진동에 의한 개미 각성 및 가속 전염 (0이면 음향-행동 차단)' },
+      { path: 'tectonic.piezoDesorptionGain', label: 'Piezo Trail Desorption', min: 0, max: 9.0, step: 0.2, format: (v) => v.toFixed(1), help: '지속 진동에 의한 화학 경로 탈착률 (0이면 경로 고착·과잉 파쇄)' }
     ]
   }
 };

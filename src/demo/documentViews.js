@@ -205,5 +205,43 @@ export const documentViews = {
         <tr><th scope="row">Mean / max climate</th><td data-ant-debug="crust-climate">—</td></tr>
         <tr><th scope="row">Audio worklet / wall</th><td data-ant-debug="audio-wall">—</td></tr>
       </tbody></table>
+    </details>`,
+
+  antTectonic: `
+    <h2 id="model-title"></h2>
+    <p id="model-description"></p>
+    <figure>
+      <div id="scene" class="scene"></div>
+    </figure>
+    <div data-audio-status></div>
+    <p class="ant-audio-controls"><button type="button" data-action="ant-audio" aria-pressed="false">Audio Off</button>
+      <label for="ant-volume">Volume</label>
+      <input id="ant-volume" type="range" data-action="ant-volume" min="0" max="100" step="1" value="100">
+      <output id="ant-volume-value" for="ant-volume">100%</output></p>
+    <p id="ant-diagnostics" aria-label="Live ANT Tectonic diagnostics"></p>
+    <fieldset id="ant-crust-controls">
+      <legend>Exploratory Piezo-Tectonic Feedback</legend>
+      ${slot('tectonic.avalancheTransfer')}
+      ${slot('tectonic.vibToAntGain')}
+      ${slot('tectonic.piezoDesorptionGain')}
+    </fieldset>
+    <details id="ant-plate-debug">
+      <summary>Tectonic & Audio Debug</summary>
+      <fieldset class="ant-debug-overlays">
+        <legend>Visual layers</legend>
+        <label><input type="checkbox" data-ant-overlay="material" checked> Mineral crust</label>
+        <label><input type="checkbox" data-ant-overlay="fractures" checked> Fractures & flashes</label>
+        <label><input type="checkbox" data-ant-overlay="strain" checked> Elastic strain</label>
+        <label><input type="checkbox" data-ant-overlay="vibration" checked> Vibration & quakes</label>
+        <label><input type="checkbox" data-ant-overlay="pheromone"> Pheromone trails</label>
+      </fieldset>
+      <table class="ant-debug-table"><caption>Tectonic & audio telemetry</caption><tbody>
+        <tr><th scope="row">Mineralized area</th><td data-ant-debug="tec-mineral-pct">—</td></tr>
+        <tr><th scope="row">Fractured area</th><td data-ant-debug="tec-fracture-pct">—</td></tr>
+        <tr><th scope="row">Quake slips / avalanches</th><td data-ant-debug="tec-quakes">—</td></tr>
+        <tr><th scope="row">Max cascade / strain</th><td data-ant-debug="tec-cascade">—</td></tr>
+        <tr><th scope="row">Mean arousal / jumps</th><td data-ant-debug="tec-arousal">—</td></tr>
+        <tr><th scope="row">Audio worklet / wall</th><td data-ant-debug="audio-wall">—</td></tr>
+      </tbody></table>
     </details>`
 };

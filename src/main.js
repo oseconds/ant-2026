@@ -1,6 +1,15 @@
 import './style.css';
 import { formatSimulationTime } from './lib/utils/simulationTime.js';
-import { Lab, modelRegistry, AcousticCrustController, AcousticCrustAudioBridge, StringInspectorRenderer, SPHERE_MATERIALS } from './lib/index.js';
+import {
+  Lab,
+  modelRegistry,
+  AcousticCrustController,
+  AcousticCrustAudioBridge,
+  TectonicController,
+  TectonicAudioBridge,
+  StringInspectorRenderer,
+  SPHERE_MATERIALS
+} from './lib/index.js';
 import { CanvasInteraction } from './demo/CanvasInteraction.js';
 import { demoDefinitions, readPath, patchPath } from './demo/definitions.js';
 import { documentViews } from './demo/documentViews.js';
@@ -28,6 +37,10 @@ export function mountLab(root) {
     antCrust: ({ state, audioEngine, workletBaseUrl } = {}) => new AcousticCrustController({
       state,
       audioBridge: audioEngine ? new AcousticCrustAudioBridge({ audioEngine, workletBaseUrl }) : null
+    }),
+    antTectonic: ({ state, audioEngine, workletBaseUrl } = {}) => new TectonicController({
+      state,
+      audioBridge: audioEngine ? new TectonicAudioBridge({ audioEngine, workletBaseUrl }) : null
     })
   };
   const lab = new Lab({ registry: demoRegistry, workletBaseUrl: `${import.meta.env.BASE_URL}worklets/` });
@@ -38,7 +51,7 @@ export function mountLab(root) {
   let lastAntAudioDiagnosticsRequest = -Infinity;
   let definition = null;
 
-  for (const name of ['ant', 'antCrust', 'string', 'plate', 'sphere']) {
+  for (const name of ['ant', 'antCrust', 'antTectonic', 'string', 'plate', 'sphere']) {
     const item = demoDefinitions[name];
     const button = document.createElement('button');
     button.type = 'button';
@@ -126,7 +139,7 @@ export function mountLab(root) {
     const draw = (time) => {
       if (disposed || version !== selectionVersion || renderer !== mountedRenderer) return;
       item.update?.(lab.model, time);
-      if (name === 'ant' && query('#ant-plate-debug')?.open
+      if ((name === 'ant' || name === 'antCrust' || name === 'antTectonic') && query('#ant-plate-debug')?.open
         && time - lastAntAudioDiagnosticsRequest >= 500) {
         lab.model?.requestAudioDiagnostics?.();
         lastAntAudioDiagnosticsRequest = time;
@@ -192,7 +205,7 @@ export function mountLab(root) {
     const statusElement = query('#status');
     const isError = Boolean(errorMessage || snapshot.error || snapshot.audio?.error || status === 'error');
     const isLoading = !isError && Boolean(snapshot.audio?.loading || status === 'loading');
-    const antActive = (state.model === 'ant' || state.model === 'antCrust') && !isError && !isLoading;
+    const antActive = (state.model === 'ant' || state.model === 'antCrust' || state.model === 'antTectonic') && !isError && !isLoading;
     const statusTextValue = errorMessage || snapshot.error || snapshot.audio?.error
       || (snapshot.audio?.loading ? (state.model === 'ant' ? 'Loading audio…' : '오디오 준비 중…')
         : antActive ? '' : statusText[status] || status);
@@ -343,6 +356,25 @@ export function mountLab(root) {
         setDebug('crust-fracture-pct', `${stats.fracturedPct.toFixed(2)}%`);
         setDebug('crust-anisotropy', stats.meanAnisotropyOnMineral.toFixed(3));
         setDebug('crust-climate', `${stats.meanClimate.toFixed(4)} / ${stats.maxClimate.toFixed(4)}`);
+      }
+      const audioWallRatio = snapshot.audio?.diagnostics?.audioWallRatio;
+      setDebug('audio-wall', Number.isFinite(audioWallRatio) ? `${(audioWallRatio * 100).toFixed(1)}%` : '—');
+    } else if (state.model === 'antTectonic') {
+      const diagnostics = query('#ant-diagnostics');
+      const stats = analysis.tectonicStats || snapshot.tectonic?.stats;
+      if (diagnostics && stats) {
+        diagnostics.textContent = `${formatSimulationTime(analysis.simulationTimeMs)} · ${analysis.population} ants / crust ${stats.mineralizedPct}% / frac ${stats.fracturedPct}% / slips ${stats.totalQuakeSlips} / arousal ${(analysis.meanArousal ?? 0).toFixed(2)}`;
+      }
+      const setDebug = (name, value) => {
+        const node = query(`[data-ant-debug="${name}"]`);
+        if (node) node.textContent = value;
+      };
+      if (stats) {
+        setDebug('tec-mineral-pct', `${stats.mineralizedPct.toFixed(2)}% (mean ${stats.meanMineral.toFixed(3)})`);
+        setDebug('tec-fracture-pct', `${stats.fracturedPct.toFixed(2)}% (mean ${stats.meanDamage.toFixed(3)})`);
+        setDebug('tec-quakes', `${stats.totalQuakeSlips} / ${stats.totalAvalanches}`);
+        setDebug('tec-cascade', `max ${stats.maxCascadeSize} / strain ${stats.meanStrain.toFixed(3)}`);
+        setDebug('tec-arousal', `${(analysis.meanArousal ?? 0).toFixed(3)} / ${analysis.arousalTriggeredJumps ?? 0}`);
       }
       const audioWallRatio = snapshot.audio?.diagnostics?.audioWallRatio;
       setDebug('audio-wall', Number.isFinite(audioWallRatio) ? `${(audioWallRatio * 100).toFixed(1)}%` : '—');
