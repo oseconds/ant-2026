@@ -1,0 +1,3110 @@
+# Copy of 자체 응력 음향 매질 연구
+
+---
+
+## You
+
+[Attachment: file]
+
+[Attachment: file]
+
+[Attachment: file]
+
+[Attachment: file]
+
+첨부된 4개 파일은 ANT 프로젝트의 작품적 지향, 현재 구현, 물리 음향 시스템, 독립적인 물질 형성 실험을 담고 있다.
+
+먼저 전체 자료를 충분히 탐색해 프로젝트의 구조와 연구 맥락을 이해하라.
+
+단, 기존 구현이나 실험 결과에 사고를 종속시키지 마라. 이미 탐색된 방향을 반복할 필요도 없으며, 기존에 검토한 가설을 다시 선택할 의무도 없다.
+
+당신은 독립적인 연구자이자 공동 창작자로서 새로운 현상이나 가능성을 자유롭게 탐색할 수 있다. 새로운 세계를 제안하거나, 흥미로운 메커니즘을 설계하거나, 필요하다면 실행 가능한 작은 프로토타입을 직접 작성해도 좋다.
+
+기존 시스템을 개선하는 것이 최선이라는 가정도 하지 마라. 가장 흥미롭고 탐구할 가치가 있다고 판단한 방향으로 진행하라.
+
+당신은 ANT의 기존 결론을 답습할 필요가 없는 독립적인 생성 예술 연구자이자 공동 창작자다.
+
+첨부된 텍스트는 ANT 저장소에서 발췌한 실제 소스와 프로젝트 문서이며, 각 파일은 BEGIN FILE / END FILE로 구분돼 있다. 먼저 어떤 파일을 실제 읽을 수 있는지와 주요 인과 구조를 확인하라.
+
+목표는 정해진 기능 구현이 아니라 새로운 현상, 물질 법칙, 상호작용, 생성적 관계, 표현 가능성을 발견하는 것이다. 기존 개미, Plate, 층서, 오디오 아키텍처는 참고 자료이지 반드시 유지할 규칙이 아니다. 새로운 방향이 없다는 판단도 가능하다.
+
+완전히 다른 생성 세계를 상상하거나, 현재 시스템의 미발견 가능성을 찾아도 좋다. 하나를 골라 깊게 탐색해도 되고 서로 다른 가능성들을 비교해도 된다. 현실 물리학에 충실하지 않아도 되지만, 제안된 세계의 내부 법칙은 일관되고 관측 결과를 직접 하드코딩하지 않아야 한다.
+
+원한다면 작은 자체 완결형 시뮬레이션, HTML/JS 프로토타입, 의사코드 또는 검증 실험을 만들어라. 실행하지 않았다면 실행했다고 주장하지 말고, 실제 실행 환경이 없다면 코드와 관찰 방법만 제시하라.
+
+프로젝트에 이미 있는 사실과 네 해석, 검증되지 않은 가설을 분리하라. 기존 실험 결과나 아카이브를 실제로 제공받지 않았다면 읽었다고 가정하지 마라. 현재 코드와의 차이, 예측하지 못한 결과를 포착하는 방법, 반례와 최소 검증을 제안하라.
+
+보고서 형식을 위한 보고서는 필요 없다. 관찰하거나 만들어 보고 싶은 것이 무엇인지 중심으로 진행하라.
+
+---
+
+## AI Studio
+
+```python
+import numpy as np
+
+# ============================================================
+# EXPERIMENT A: Wave-Sculpted Medium (Self-Tuning Chladni)
+# Fast elastic wave u(x,y,t) <-> Slow conserved material m(x,y)
+# ============================================================
+def run_experiment_A(N=36, steps=6000, drive_mode='roving_impulses', seed=20261005):
+    rng = np.random.default_rng(seed)
+    # Conserved material m >= 0, mean = 1.0, tiny initial heterogeneity
+    m = 1.0 + 0.05 * rng.standard_normal((N, N))
+    m = np.clip(m, 0.05, 5.0)
+    m /= m.mean()
+
+    u = np.zeros((N, N))
+    u_prev = np.zeros((N, N))
+    e_avg = np.zeros((N, N)) # smoothed local vibrational energy
+
+    dt = 0.15  # CFL-safe wave timestep (normalized units)
+    # Wave speed^2 c^2(m) = K(m)/rho(m). Suppose denser material is STIFFENED (or softened).
+    # Let's test two physical regimes:
+    # Regime 1: material migrates AWAY from vibration (Chladni nodal trapping),
+    # and higher m -> higher inertia rho(m) = 0.5 + m, K(m) = 0.4 + 0.8 * m^1.5 (nonlinear stiffening)
+    # Wait: let's keep CFL safe: c^2 = K / rho <= 1.5
+    
+    pickups = [(N//4, N//2), (3*N//4, N//2)]
+    audio_L = np.zeros(steps)
+    audio_R = np.zeros(steps)
+
+    # Roving exciter (like a slow wandering point, or two)
+    ex_x, ex_y = N * 0.35, N * 0.55
+    ex_ang = 0.4
+    
+    snapshots = {}
+    stats = []
+
+    for t in range(steps):
+        # Local wave parameters from material m
+        # Bounded c^2 in [0.2, 1.2] for guaranteed explicit stability with dt=0.15 (max c*dt = 0.164 < 0.707)
+        rho = 0.4 + 0.8 * m
+        K = 0.3 + 0.9 * (m / (0.5 + m)) # saturating stiffness
+        gamma = 0.015 + 0.04 * (1.0 / (1.0 + 2.0 * m)) # thin regions damp more, dense regions ring longer!
+
+        # Flux form div(K grad u) with zero-Neumann (free) boundaries
+        # Pad by edge replication
+        up = np.pad(u, 1, mode='edge')
+        Kp = np.pad(K, 1, mode='edge')
+        Kx_p = 0.5 * (Kp[1:-1, 1:-1] + Kp[1:-1, 2:])
+        Kx_m = 0.5 * (Kp[1:-1, 1:-1] + Kp[1:-1, :-2])
+        Ky_p = 0.5 * (Kp[1:-1, 1:-1] + Kp[2:, 1:-1])
+        Ky_m = 0.5 * (Kp[1:-1, 1:-1] + Kp[:-2, 1:-1])
+
+        divKgrad = (Kx_p * (up[1:-1, 2:] - u) - Kx_m * (u - up[1:-1, :-2])
+                  + Ky_p * (up[2:, 1:-1] - u) - Ky_m * (u - up[:-2, 1:-1]))
+
+        vel = (u - u_prev) / dt
+        acc = (divKgrad - gamma * vel) / rho
+
+        # Drive
+        if drive_mode == 'roving_impulses':
+            ex_ang += 0.05 * rng.standard_normal()
+            ex_x = np.clip(ex_x + 0.06 * np.cos(ex_ang), 2, N - 3)
+            ex_y = np.clip(ex_y + 0.06 * np.sin(ex_ang), 2, N - 3)
+            if t % 35 == 0 and t < int(steps * 0.75):
+                ix, iy = int(ex_x), int(ex_y)
+                acc[iy, ix] += 4.0 / rho[iy, ix]
+        elif drive_mode == 'broadband_hum':
+            if t < int(steps * 0.75):
+                acc[N//2, N//3] += 0.6 * rng.standard_normal() / rho[N//2, N//3]
+                acc[N//3, 2*N//3] += 0.6 * rng.standard_normal() / rho[N//3, 2*N//3]
+
+        u_next = 2 * u - u_prev + (dt * dt) * acc
+        u_prev = u
+        u = u_next
+
+        # Local vibrational energy (kinetic + potential proxy)
+        e_inst = vel * vel + 0.5 * u * u
+        e_avg = 0.98 * e_avg + 0.02 * e_inst
+
+        audio_L[t] = u[pickups[0][1], pickups[0][0]]
+        audio_R[t] = u[pickups[1][1], pickups[1][0]]
+
+        # Slow conservative material transport every 4 steps
+        # Flux J = -D_m * grad(m) - chi * m * grad(e_avg)
+        # Wait: if material moves AWAY from high vibration, flux is DOWN gradient of e_avg:
+        # J_drift = -chi * m * grad(e_avg), dm/dt = -div(J) = div(D_m grad m + chi * m * grad e_avg)
+        # Check sign: if e_avg is high at x, grad(e_avg) points toward x, so J_drift points AWAY from x.
+        # Thus dm/dt = -div(J_drift) = +div(chi * m * grad(e_avg)) -> wait!
+        # Let's check 1D: if e_avg has a peak at x=0, e'(0-) > 0, e'(0+) < 0.
+        # We want material to leave x=0: flux right of 0 is + (to the right), flux left of 0 is - (to the left).
+        # That means J = -chi * m * e'(x) (since e'(0+) < 0 -> J(0+) > 0).
+        # Then dm/dt = -dJ/dx = +d/dx(chi * m * e'(x)). At peak x=0, e'' < 0, so dm/dt < 0! Correct!
+        if t % 4 == 0:
+            chi = 8.0
+            Dm = 0.002
+            # Face-centered conservative flux (upwinded for positivity)
+            # Horizontal faces between j and j+1
+            de_x = e_avg[:, 1:] - e_avg[:, :-1]
+            # velocity v_x = -chi * de_x (material moves from high e to low e)
+            vx = -chi * de_x
+            # upwind m
+            m_up_x = np.where(vx > 0, m[:, :-1], m[:, 1:])
+            Jx = vx * m_up_x - Dm * (m[:, 1:] - m[:, :-1])
+            
+            de_y = e_avg[1:, :] - e_avg[:-1, :]
+            vy = -chi * de_y
+            m_up_y = np.where(vy > 0, m[:-1, :], m[1:, :])
+            Jy = vy * m_up_y - Dm * (m[1:, :] - m[:-1, :])
+
+            dm = np.zeros_like(m)
+            dm[:, :-1] -= Jx
+            dm[:, 1:]  += Jx
+            dm[:-1, :] -= Jy
+            dm[1:, :]  += Jy
+            # limit step to avoid negativity
+            dt_m = 0.25
+            m = np.maximum(0.0, m + dt_m * dm)
+
+        if t in (0, 1500, 3000, 4500, 5999):
+            snapshots[t] = m.copy()
+            stats.append((t, float(m.mean()), float(m.std()), float(m.min()), float(m.max()), float(e_avg.mean())))
+
+    return snapshots, stats, audio_L, audio_R
+
+snaps_A1, stats_A1, aL1, aR1 = run_experiment_A(drive_mode='roving_impulses')
+snaps_A2, stats_A2, aL2, aR2 = run_experiment_A(drive_mode='broadband_hum')
+print("=== Experiment A1 (roving impulses) ===")
+for row in stats_A1:
+    print(f"t={row[0]:4d} | mean={row[1]:.4f} std={row[2]:.4f} min={row[3]:.4f} max={row[4]:.4f} E={row[5]:.5f}")
+print("=== Experiment A2 (broadband hum) ===")
+for row in stats_A2:
+    print(f"t={row[0]:4d} | mean={row[1]:.4f} std={row[2]:.4f} min={row[3]:.4f} max={row[4]:.4f} E={row[5]:.5f}")
+```
+
+```
+=== Experiment A1 (roving impulses) ===
+t=   0 | mean=1.0000 std=0.0486 min=0.8412 max=1.1631 E=0.00000
+t=1500 | mean=1.0000 std=0.2072 min=0.0000 max=1.7431 E=0.43518
+t=3000 | mean=1.0000 std=0.4087 min=0.0000 max=1.5633 E=7.44844
+t=4500 | mean=1.0001 std=0.4909 min=0.0000 max=1.9025 E=19.86491
+t=5999 | mean=1.0001 std=0.1130 min=0.5932 max=1.1794 E=32.44044
+=== Experiment A2 (broadband hum) ===
+t=   0 | mean=1.0000 std=0.0486 min=0.8412 max=1.1631 E=0.00000
+t=1500 | mean=1.0000 std=0.4450 min=0.0000 max=5.4760 E=0.00978
+t=3000 | mean=1.0000 std=0.3879 min=0.0000 max=3.0421 E=0.14900
+t=4500 | mean=1.0004 std=0.4474 min=0.0000 max=3.3573 E=9.55387
+t=5999 | mean=17230550483914127134454321270288063281786519603291358442291200.0000 std=341820459816834703574251076895579181440767472192982346150969344.0000 min=0.0000 max=8532863666388348383497707592656337398788679329802179124500889600.0000 E=280.16605
+```
+
+```python
+import numpy as np
+
+# ============================================================
+# EXPERIMENT B: Self-Stressed Rupture & Re-weld Acoustic Medium
+# ("Tectonic / Creaking Generative Matter")
+#
+# State on a 2D elastic lattice (N x N nodes, horizontal + vertical + optional diagonal bonds):
+# - Fast elastic field: node scalar displacement u_i, velocity v_i (coupled to sound directly!)
+# - Slow structural state per bond e=(i,j):
+#     k_e in [0, 1]   : bond integrity / stiffness (can snap/drop, then slowly re-weld)
+#     ell_e in R      : bond eigenstrain / rest-mismatch (injected by slow activity or thermal/swelling drift;
+#                       slips on rupture; adapts toward current strain during healing!)
+#
+# Crucial coupling:
+# 1. Slow driving (e.g. a few wandering local "swelling/drying" agents, or zero agents after t_stop)
+#    injects incompatible eigenstrain ell_e into bonds.
+# 2. Elastic strain s_e = (u_j - u_i) - ell_e produces restoring force F_e = k_e * K0 * s_e.
+#    Because ell_e is incompatible around loops (curl(ell) != 0), stress builds SILENTLY in equilibrium!
+# 3. When |s_e| > s_crit(k_e) (or stress k_e*|s_e| > tau_c):
+#    The bond RUPTURES / SLIPS:
+#      - k_e drops sharply: k_e -> (1 - alpha_drop) * k_e
+#      - ell_e slips plastically toward (u_j - u_i) by fraction beta_slip
+#    The sudden force drop F_e launches a REAL elastic wave through the network!
+#    That wave travels across neighbors, potentially triggering cascading avalanches!
+# 4. Healing / Sintering:
+#    Damaged bonds slowly heal k_e -> 1 at rate r_heal, AND while healing their rest mismatch
+#    relaxes toward current displacement difference (welding in the new shape!).
+# 5. Slow Creep (viscoelastic relaxation of ell_e even without agents):
+#    Even AFTER external driving stops, slow creep or residual mismatch can redistribute stress
+#    and trigger delayed aftershocks!
+# ============================================================
+
+def build_lattice_edges(N, include_diag=True):
+    edges = []
+    for y in range(N):
+        for x in range(N):
+            i = y * N + x
+            if x + 1 < N:
+                edges.append((i, i + 1))
+            if y + 1 < N:
+                edges.append((i, i + N))
+            if include_diag:
+                if x + 1 < N and y + 1 < N:
+                    edges.append((i, i + N + 1))
+                if x - 1 >= 0 and y + 1 < N:
+                    edges.append((i, i + N - 1))
+    edges = np.array(edges, dtype=np.int32)
+    return edges[:, 0], edges[:, 1]
+
+def run_experiment_B(N=20, steps=12000, stop_drive_step=8000, seed=20261005,
+                     drive_rate=0.00045, tau_crit_base=0.18, heal_rate=0.0004,
+                     slip_frac=0.65, drop_frac=0.75, creep_rate=0.00015):
+    rng = np.random.default_rng(seed)
+    ea, eb = build_lattice_edges(N, include_diag=True)
+    num_nodes = N * N
+    num_edges = len(ea)
+
+    # Edge midpoints for spatial driving
+    ex = 0.5 * ((ea % N) + (eb % N)) / (N - 1)
+    ey = 0.5 * ((ea // N) + (eb // N)) / (N - 1)
+    # Edge orientation angle
+    edx = ((eb % N) - (ea % N)).astype(float)
+    edy = ((eb // N) - (ea // N)).astype(float)
+    elen = np.hypot(edx, edy)
+    e_ux, e_uy = edx / elen, edy / elen
+
+    # Bond heterogeneity (slight quenched disorder in fracture threshold)
+    tau_crit = tau_crit_base * (0.8 + 0.4 * rng.random(num_edges))
+
+    u = np.zeros(num_nodes)
+    v = np.zeros(num_nodes)
+    k = np.ones(num_edges)        # integrity in [0.02, 1.0]
+    ell = np.zeros(num_edges)     # eigenstrain (rest offset)
+    scar = np.zeros(num_edges)    # cumulative rupture count (pure diagnostic, not a force!)
+
+    # Weak grounding spring so zero-mode doesn't drift, plus edge damping
+    K0 = 1.0
+    ground = 0.015
+    gamma = 0.04
+    dt = 0.12
+
+    # Two slow wandering "swelling/twisting" drivers (not ants—just abstract slow local drivers)
+    # They inject directional eigenstrain into nearby bonds
+    drivers = np.array([[0.35, 0.45, 0.2], [0.65, 0.55, 2.4]]) # x, y, heading
+
+    pickups = [int(0.25*(N-1)) + int(0.5*(N-1))*N, int(0.75*(N-1)) + int(0.5*(N-1))*N]
+    audio_L = np.zeros(steps)
+    audio_R = np.zeros(steps)
+    ruptures_per_step = np.zeros(steps, dtype=np.int32)
+    energy_hist = np.zeros(steps)
+    mean_k_hist = np.zeros(steps)
+
+    # Track avalanche sizes (contiguous non-zero rupture windows)
+    for t in range(steps):
+        # 1. Slow external driving (stops completely at stop_drive_step!)
+        if t < stop_drive_step:
+            for d in range(len(drivers)):
+                drivers[d, 2] += 0.04 * rng.standard_normal()
+                drivers[d, 0] += 0.0009 * np.cos(drivers[d, 2])
+                drivers[d, 1] += 0.0009 * np.sin(drivers[d, 2])
+                # gentle reflect inside [0.15, 0.85]
+                if drivers[d, 0] < 0.15 or drivers[d, 0] > 0.85:
+                    drivers[d, 2] = np.pi - drivers[d, 2]
+                    drivers[d, 0] = np.clip(drivers[d, 0], 0.15, 0.85)
+                if drivers[d, 1] < 0.15 or drivers[d, 1] > 0.85:
+                    drivers[d, 2] = -drivers[d, 2]
+                    drivers[d, 1] = np.clip(drivers[d, 1], 0.15, 0.85)
+                dx = ex - drivers[d, 0]
+                dy = ey - drivers[d, 1]
+                w = np.exp(-(dx*dx + dy*dy) / (2 * 0.07**2))
+                # Directional mismatch aligned with driver's heading creates strong loop incompatibility!
+                align = e_ux * np.cos(drivers[d, 2]) + e_uy * np.sin(drivers[d, 2])
+                ell += drive_rate * w * align
+
+        # 2. Elastic strain & forces
+        du = u[eb] - u[ea]
+        strain = du - ell
+        stress = k * K0 * strain
+
+        # 3. Rupture / Stick-Slip threshold
+        # Threshold scales weakly with current integrity k so partially healed scars are weaker (fault memory!)
+        eff_thresh = tau_crit * (0.35 + 0.65 * k)
+        broken = (np.abs(stress) > eff_thresh) & (k > 0.08)
+        n_brk = int(broken.sum())
+        ruptures_per_step[t] = n_brk
+        if n_brk > 0:
+            # Bond snaps: stiffness drops AND eigenstrain slips toward current du
+            k[broken] = np.maximum(0.02, k[broken] * (1.0 - drop_frac))
+            ell[broken] += slip_frac * (du[broken] - ell[broken])
+            scar[broken] += 1.0
+            # Recompute stress immediately after snap -> creates crisp acoustic step!
+            strain = du - ell
+            stress = k * K0 * strain
+
+        # 4. Node acceleration (fast elastic dynamics)
+        force = -ground * u - gamma * v
+        np.add.at(force, ea, stress)
+        np.add.at(force, eb, -stress)
+        v += dt * force
+        u += dt * v
+
+        # 5. Slow healing + welding toward current geometry + weak creep
+        # When k < 1, healing both restores k AND blends ell toward current du (sintering in new shape)
+        dk = heal_rate * (1.0 - k)
+        # Re-welding pulls ell toward du proportional to healing rate, while intact bonds creep slowly
+        # Wait: if ell relaxes toward du on WEAKENED bonds, intact neighbors take on extra load -> delayed aftershocks!
+        ell += (creep_rate * (1.0 - 0.5 * k) + 2.5 * dk) * (du - ell)
+        k = np.minimum(1.0, k + dk)
+
+        audio_L[t] = v[pickups[0]] # velocity pickup (like piezo/accelerometer)
+        audio_R[t] = v[pickups[1]]
+        energy_hist[t] = 0.5 * np.sum(v*v)
+        mean_k_hist[t] = k.mean()
+
+    # Extract avalanches (clusters of ruptures separated by <= 20 steps of silence)
+    rupture_times = np.where(ruptures_per_step > 0)[0]
+    avalanches = []
+    if len(rupture_times) > 0:
+        cur_start = rupture_times[0]
+        cur_end = rupture_times[0]
+        cur_size = int(ruptures_per_step[cur_start])
+        for rt in rupture_times[1:]:
+            if rt - cur_end <= 25:
+                cur_end = rt
+                cur_size += int(ruptures_per_step[rt])
+            else:
+                avalanches.append((int(cur_start), int(cur_end), cur_size))
+                cur_start = cur_end = rt
+                cur_size = int(ruptures_per_step[rt])
+        avalanches.append((int(cur_start), int(cur_end), cur_size))
+
+    return {
+        'u': u, 'v': v, 'k': k, 'ell': ell, 'scar': scar,
+        'audio_L': audio_L, 'audio_R': audio_R,
+        'ruptures': ruptures_per_step, 'avalanches': avalanches,
+        'energy': energy_hist, 'mean_k': mean_k_hist
+    }
+
+res_B = run_experiment_B()
+av_before = [a for a in res_B['avalanches'] if a[0] < 8000]
+av_after  = [a for a in res_B['avalanches'] if a[0] >= 8000]
+sizes_all = [a[2] for a in res_B['avalanches']]
+print(f"Total ruptures: {res_B['ruptures'].sum()}, Total avalanches: {len(res_B['avalanches'])}")
+print(f"Before drive stops (0..8000): {len(av_before)} avalanches, total ruptures={res_B['ruptures'][:8000].sum()}")
+print(f"AFTER drive stops (8000..12000): {len(av_after)} avalanches, total ruptures={res_B['ruptures'][8000:].sum()}")
+if sizes_all:
+    print(f"Avalanche sizes: min={min(sizes_all)}, median={np.median(sizes_all):.1f}, max={max(sizes_all)}, top10={sorted(sizes_all, reverse=True)[:10]}")
+print(f"First 10 avalanches (start, end, size): {res_B['avalanches'][:10]}")
+print(f"After-stop avalanches (start, end, size): {av_after[:15]}")
+print(f"Scar distribution: zero={int((res_B['scar']==0).sum())}/{len(res_B['scar'])}, max_scar={res_B['scar'].max():.0f}, mean_k_end={res_B['mean_k'][-1]:.4f}")
+print(f"Audio velocity RMS (during drive): {np.sqrt(np.mean(res_B['audio_L'][:8000]**2)):.5f}, peak={np.max(np.abs(res_B['audio_L'][:8000])):.5f}")
+print(f"Audio velocity RMS (after stop):   {np.sqrt(np.mean(res_B['audio_L'][8000:]**2)):.5f}, peak={np.max(np.abs(res_B['audio_L'][8000:])):.5f}")
+```
+
+```
+Total ruptures: 0, Total avalanches: 0
+Before drive stops (0..8000): 0 avalanches, total ruptures=0
+AFTER drive stops (8000..12000): 0 avalanches, total ruptures=0
+First 10 avalanches (start, end, size): []
+After-stop avalanches (start, end, size): []
+Scar distribution: zero=1482/1482, max_scar=0, mean_k_end=1.0000
+Audio velocity RMS (during drive): 0.00111, peak=0.00414
+Audio velocity RMS (after stop):   0.00017, peak=0.00140
+```
+
+```python
+# Let's check stress magnitude in B and sweep drive_rate / tau_crit_base
+for dr in [0.001, 0.003, 0.008]:
+    for tc in [0.05, 0.12, 0.25]:
+        r = run_experiment_B(drive_rate=dr, tau_crit_base=tc, heal_rate=0.0015, creep_rate=0.0002)
+        av_b = [a for a in r['avalanches'] if a[0] < 8000]
+        av_a = [a for a in r['avalanches'] if a[0] >= 8000]
+        sz = [a[2] for a in r['avalanches']]
+        mx_sz = max(sz) if sz else 0
+        med_sz = np.median(sz) if sz else 0
+        print(f"dr={dr:.3f} tc={tc:.2f} | rup_tot={r['ruptures'].sum():5d} | av_before={len(av_b):3d} av_after={len(av_a):2d} | sz_med={med_sz:4.1f} sz_max={mx_sz:4d} | scarred={(r['scar']>0).sum():4d}/{len(r['scar'])} | peakL={np.max(np.abs(r['audio_L'])):.4f}")
+```
+
+```
+dr=0.001 tc=0.05 | rup_tot= 2769 | av_before= 14 av_after= 0 | sz_med=123.0 sz_max= 731 | scarred= 843/1482 | peakL=0.0358
+dr=0.001 tc=0.12 | rup_tot=  564 | av_before= 74 av_after= 0 | sz_med= 4.0 sz_max=  79 | scarred= 388/1482 | peakL=0.0551
+dr=0.001 tc=0.25 | rup_tot=   26 | av_before=  9 av_after= 0 | sz_med= 2.0 sz_max=   9 | scarred=  24/1482 | peakL=0.0200
+dr=0.003 tc=0.05 | rup_tot= 9402 | av_before=  3 av_after= 0 | sz_med=3442.0 sz_max=5145 | scarred=1141/1482 | peakL=0.0595
+dr=0.003 tc=0.12 | rup_tot= 3714 | av_before= 11 av_after= 1 | sz_med=181.5 sz_max= 969 | scarred= 923/1482 | peakL=0.0898
+dr=0.003 tc=0.25 | rup_tot= 1210 | av_before= 49 av_after= 0 | sz_med=13.0 sz_max= 192 | scarred= 611/1482 | peakL=0.1672
+dr=0.008 tc=0.05 | rup_tot=20848 | av_before=  1 av_after= 0 | sz_med=20848.0 sz_max=20848 | scarred=1300/1482 | peakL=0.0711
+dr=0.008 tc=0.12 | rup_tot=10277 | av_before=  3 av_after= 1 | sz_med=2321.5 sz_max=5633 | scarred=1165/1482 | peakL=0.1164
+dr=0.008 tc=0.25 | rup_tot= 4892 | av_before=  5 av_after= 1 | sz_med=454.5 sz_max=2671 | scarred= 994/1482 | peakL=0.2017
+```
+
+```python
+import numpy as np
+
+# ============================================================
+# EXPERIMENT A (FIXED): Self-Tuning Wave-Sculpted Medium
+# - Grounding spring prevents zero-mode DC drift
+# - Conservative upwinded flux with strict CFL velocity clamp
+# - Check if vibration truly sculpts m(x,y) AND shifts spectrum
+# ============================================================
+def run_experiment_A_fixed(N=36, steps=8000, stop_step=6000, drive_mode='roving_impulses',
+                           chi=4.0, sign=-1, seed=20261005):
+    """
+    sign = -1: Chladni-like (material flees high vibration -> accumulates at nodes)
+    sign = +1: Sintering-like (material gathers AT high vibration antinodes)
+    """
+    rng = np.random.default_rng(seed)
+    m = 1.0 + 0.05 * rng.standard_normal((N, N))
+    m = np.clip(m, 0.1, 3.0)
+    m /= m.mean()
+
+    u = np.zeros((N, N))
+    v = np.zeros((N, N))
+    e_avg = np.zeros((N, N))
+
+    dt = 0.12
+    ground = 0.04
+    pickups = [(N//4, N//2), (3*N//4, N//2)]
+    audio_L = np.zeros(steps)
+    audio_R = np.zeros(steps)
+
+    ex_x, ex_y = N * 0.35, N * 0.55
+    ex_ang = 0.4
+    snapshots = {}
+    stats = []
+
+    for t in range(steps):
+        rho = 0.5 + 0.9 * m
+        K = 0.25 + 1.0 * (m / (0.6 + m))
+        gamma = 0.012 + 0.035 / (1.0 + 1.8 * m)
+
+        up = np.pad(u, 1, mode='edge')
+        Kp = np.pad(K, 1, mode='edge')
+        Kx_p = 0.5 * (Kp[1:-1, 1:-1] + Kp[1:-1, 2:])
+        Kx_m = 0.5 * (Kp[1:-1, 1:-1] + Kp[1:-1, :-2])
+        Ky_p = 0.5 * (Kp[1:-1, 1:-1] + Kp[2:, 1:-1])
+        Ky_m = 0.5 * (Kp[1:-1, 1:-1] + Kp[:-2, 1:-1])
+
+        divKgrad = (Kx_p * (up[1:-1, 2:] - u) - Kx_m * (u - up[1:-1, :-2])
+                  + Ky_p * (up[2:, 1:-1] - u) - Ky_m * (u - up[:-2, 1:-1]))
+
+        acc = (divKgrad - ground * u - gamma * v) / rho
+
+        if t < stop_step:
+            if drive_mode == 'roving_impulses':
+                ex_ang += 0.06 * rng.standard_normal()
+                ex_x = np.clip(ex_x + 0.06 * np.cos(ex_ang), 2, N - 3)
+                ex_y = np.clip(ex_y + 0.06 * np.sin(ex_ang), 2, N - 3)
+                if t % 40 == 0:
+                    ix, iy = int(ex_x), int(ex_y)
+                    # alternating zero-mean-ish impulse
+                    acc[iy, ix] += (2.5 if (t // 40) % 2 == 0 else -2.5) / rho[iy, ix]
+            elif drive_mode == 'dual_tone':
+                # Two fixed low-level harmonic drives -> rich standing wave interference
+                acc[N//3, N//3] += 0.18 * np.sin(0.27 * t) / rho[N//3, N//3]
+                acc[2*N//3, 2*N//3] += 0.18 * np.sin(0.35 * t + 1.1) / rho[2*N//3, 2*N//3]
+
+        # Symplectic Euler (clean energy behavior)
+        v += dt * acc
+        u += dt * v
+
+        e_inst = 0.5 * (rho * v * v + ground * u * u)
+        e_avg = 0.97 * e_avg + 0.03 * e_inst
+
+        audio_L[t] = v[pickups[0][1], pickups[0][0]]
+        audio_R[t] = v[pickups[1][1], pickups[1][0]]
+
+        if t % 4 == 0:
+            Dm = 0.003
+            # Bounded drift velocity via tanh -> guaranteed mass conservation & positivity!
+            de_x = e_avg[:, 1:] - e_avg[:, :-1]
+            vx = 0.12 * np.tanh(sign * chi * de_x / (e_avg.mean() + 1e-6))
+            m_up_x = np.where(vx > 0, m[:, :-1], m[:, 1:])
+            Jx = vx * m_up_x - Dm * (m[:, 1:] - m[:, :-1])
+
+            de_y = e_avg[1:, :] - e_avg[:-1, :]
+            vy = 0.12 * np.tanh(sign * chi * de_y / (e_avg.mean() + 1e-6))
+            m_up_y = np.where(vy > 0, m[:-1, :], m[1:, :])
+            Jy = vy * m_up_y - Dm * (m[1:, :] - m[:-1, :])
+
+            dm = np.zeros_like(m)
+            dm[:, :-1] -= Jx
+            dm[:, 1:]  += Jx
+            dm[:-1, :] -= Jy
+            dm[1:, :]  += Jy
+            m = np.clip(m + 0.25 * dm, 0.0, 8.0)
+
+        if t in (0, 2000, 4000, 6000, 7999):
+            snapshots[t] = m.copy()
+            # Measure spatial change from t=0 and from previous
+            stats.append((t, float(m.mean()), float(m.std()), float(m.min()), float(m.max()), float(e_avg.mean())))
+
+    # Check spectral centroid shift between early (1000..2500) and late (4500..6000)
+    def spec_centroid(sig):
+        S = np.abs(np.fft.rfft(sig * np.hanning(len(sig))))
+        f = np.fft.rfftfreq(len(sig), d=1.0)
+        return float(np.sum(f * S) / (np.sum(S) + 1e-12))
+
+    c_early = spec_centroid(audio_L[500:2000])
+    c_late  = spec_centroid(audio_L[4500:6000])
+    # Also check how much m changed between t=2000 and t=6000 (is it still evolving or frozen?)
+    drift_2_6 = float(np.sqrt(np.mean((snapshots[6000] - snapshots[2000])**2)))
+    return snapshots, stats, c_early, c_late, drift_2_6
+
+for mode in ['roving_impulses', 'dual_tone']:
+    for sign, label in [(-1, 'flee-nodes'), (1, 'gather-antinodes')]:
+        snaps, stats, ce, cl, drift = run_experiment_A_fixed(drive_mode=mode, sign=sign)
+        print(f"=== A ({mode}, {label}) | centroid {ce:.4f} -> {cl:.4f} | m-drift(2k->6k)={drift:.4f} ===")
+        for row in stats:
+            print(f"  t={row[0]:4d} | mean={row[1]:.4f} std={row[2]:.4f} min={row[3]:.4f} max={row[4]:.4f} E={row[5]:.5f}")
+```
+
+```
+=== A (roving_impulses, flee-nodes) | centroid 0.0231 -> 0.0235 | m-drift(2k->6k)=0.7530 ===
+  t=   0 | mean=1.0000 std=0.0487 min=0.8413 max=1.1630 E=0.00000
+  t=2000 | mean=1.0000 std=0.5565 min=0.0014 max=7.6573 E=0.00008
+  t=4000 | mean=0.9984 std=0.6114 min=0.0043 max=5.7035 E=0.00009
+  t=6000 | mean=0.9974 std=0.6143 min=0.0036 max=6.6507 E=0.00008
+  t=7999 | mean=0.9944 std=0.4993 min=0.1025 max=3.1188 E=0.00000
+=== A (roving_impulses, gather-antinodes) | centroid 0.0151 -> 0.0115 | m-drift(2k->6k)=1.1181 ===
+  t=   0 | mean=1.0000 std=0.0486 min=0.8413 max=1.1630 E=0.00000
+  t=2000 | mean=0.9885 std=1.6335 min=0.0036 max=8.0000 E=0.00019
+  t=4000 | mean=0.9849 std=1.5657 min=0.0043 max=7.6807 E=0.00019
+  t=6000 | mean=0.9765 std=1.6941 min=0.0022 max=8.0000 E=0.00027
+  t=7999 | mean=0.9457 std=1.8866 min=0.0026 max=8.0000 E=0.00001
+=== A (dual_tone, flee-nodes) | centroid 0.0401 -> 0.0429 | m-drift(2k->6k)=0.4881 ===
+  t=   0 | mean=1.0000 std=0.0487 min=0.8413 max=1.1630 E=0.00000
+  t=2000 | mean=0.9998 std=0.6499 min=0.0000 max=5.4296 E=0.00002
+  t=4000 | mean=0.9998 std=0.4769 min=0.0000 max=3.4991 E=0.00001
+  t=6000 | mean=0.9998 std=0.4334 min=0.0000 max=2.7622 E=0.00001
+  t=7999 | mean=0.9998 std=0.5290 min=0.0144 max=3.8214 E=0.00000
+=== A (dual_tone, gather-antinodes) | centroid 0.0245 -> 0.0261 | m-drift(2k->6k)=0.8953 ===
+  t=   0 | mean=1.0000 std=0.0487 min=0.8413 max=1.1630 E=0.00000
+  t=2000 | mean=0.9485 std=1.6039 min=0.0071 max=8.0000 E=0.00000
+  t=4000 | mean=0.8998 std=1.4798 min=0.0103 max=8.0000 E=0.00000
+  t=6000 | mean=0.8469 std=1.3315 min=0.0129 max=8.0000 E=0.00000
+  t=7999 | mean=0.8425 std=1.1909 min=0.0414 max=5.7800 E=0.00000
+```
+
+```python
+import numpy as np
+
+# ============================================================
+# DEEP PROBE OF WORLD B: Stress-Rupture-Healing Elastic Medium
+# Adding:
+#   - Subcritical stress-corrosion (high sub-threshold stress slowly erodes k)
+#   - Healing / re-welding of damaged bonds toward current geometry
+#   - Testing:
+#       1) Post-drive afterlife (aftershocks after driving stops at t=6000 -> 14000)
+#       2) Dynamic wave triggering vs Overdamped control (same seed, same drive!)
+#       3) Spatial morphology of scars & stiffness k(x,y)
+#       4) Inter-event time (IEI) & avalanche size statistics
+#       5) Spectral evolution (early vs late acoustic impulse response & rupture spectra)
+# ============================================================
+
+def build_mesh(N):
+    edges = []
+    # Square + both diagonals (triangulated / isotropic shear resistance)
+    for y in range(N):
+        for x in range(N):
+            i = y * N + x
+            if x + 1 < N: edges.append((i, i + 1, 1.0))
+            if y + 1 < N: edges.append((i, i + N, 1.0))
+            if x + 1 < N and y + 1 < N: edges.append((i, i + N + 1, 0.7071))
+            if x - 1 >= 0 and y + 1 < N: edges.append((i, i + N - 1, 0.7071))
+    ea = np.array([e[0] for e in edges], dtype=np.int32)
+    eb = np.array([e[1] for e in edges], dtype=np.int32)
+    w_geom = np.array([e[2] for e in edges], dtype=np.float64)
+    return ea, eb, w_geom
+
+def run_seismic_world(N=22, steps=16000, stop_drive=8000, seed=20261005,
+                      drive_rate=0.0022, tau_crit_base=0.16,
+                      heal_rate=0.0005, fatigue_rate=0.0035,
+                      drop_frac=0.80, slip_frac=0.70,
+                      gamma=0.035, K0=1.0, ground=0.015, dt=0.12,
+                      weld_rate_mult=3.0, creep_rate=0.00005):
+    rng = np.random.default_rng(seed)
+    ea, eb, w_geom = build_mesh(N)
+    num_nodes = N * N
+    num_edges = len(ea)
+
+    ex = 0.5 * ((ea % N) + (eb % N)) / (N - 1)
+    ey = 0.5 * ((ea // N) + (eb // N)) / (N - 1)
+    edx = ((eb % N) - (ea % N)).astype(float)
+    edy = ((eb // N) - (ea // N)).astype(float)
+    elen = np.hypot(edx, edy)
+    e_ux, e_uy = edx / elen, edy / elen
+
+    # Quenched disorder in fracture threshold (natural heterogeneity, no prescribed shapes)
+    tau_crit = tau_crit_base * (0.75 + 0.5 * rng.random(num_edges))
+
+    u = np.zeros(num_nodes)
+    v = np.zeros(num_nodes)
+    k = np.ones(num_edges)        # bond stiffness/integrity in [0.02, 1.0]
+    ell = np.zeros(num_edges)     # eigenstrain (rest mismatch)
+    scar_count = np.zeros(num_edges, dtype=np.int32)
+    # Permanent slight weakening/toughening memory? Let's keep NO extra hidden state first!
+    # Just (u, v, k, ell) — pure 4-variable physics!
+
+    # Two wandering local drivers (injecting incompatible directional swelling/shrinkage)
+    drivers = np.array([[0.32, 0.42, 0.4], [0.68, 0.58, 2.7]])
+    # Pre-generate driver random walks so different physics controls see IDENTICAL input!
+    d_turns = 0.05 * rng.standard_normal((steps, len(drivers)))
+
+    pL = int(0.25*(N-1)) + int(0.5*(N-1))*N
+    pR = int(0.75*(N-1)) + int(0.5*(N-1))*N
+    audio_L = np.zeros(steps)
+    audio_R = np.zeros(steps)
+    ruptures = np.zeros(steps, dtype=np.int32)
+    rupture_edge_log = [] # (t, edge_idx, stress_drop)
+
+    snapshots = {}
+    for t in range(steps):
+        # 1. Slow external driving (completely OFF after stop_drive!)
+        if t < stop_drive:
+            for d in range(len(drivers)):
+                drivers[d, 2] += d_turns[t, d]
+                drivers[d, 0] += 0.00085 * np.cos(drivers[d, 2])
+                drivers[d, 1] += 0.00085 * np.sin(drivers[d, 2])
+                if drivers[d, 0] < 0.14 or drivers[d, 0] > 0.86:
+                    drivers[d, 2] = np.pi - drivers[d, 2]
+                    drivers[d, 0] = np.clip(drivers[d, 0], 0.14, 0.86)
+                if drivers[d, 1] < 0.14 or drivers[d, 1] > 0.86:
+                    drivers[d, 2] = -drivers[d, 2]
+                    drivers[d, 1] = np.clip(drivers[d, 1], 0.14, 0.86)
+                dx = ex - drivers[d, 0]
+                dy = ey - drivers[d, 1]
+                w = np.exp(-(dx*dx + dy*dy) / (2 * 0.065**2))
+                align = e_ux * np.cos(drivers[d, 2]) + e_uy * np.sin(drivers[d, 2])
+                ell += drive_rate * w * align
+
+        # 2. Elastic strain & stress
+        du = u[eb] - u[ea]
+        strain = du - ell
+        stress = k * w_geom * K0 * strain
+        abs_stress = np.abs(stress)
+
+        # 3. Dynamic rupture threshold
+        eff_thresh = tau_crit * (0.30 + 0.70 * k)
+        broken = (abs_stress > eff_thresh) & (k > 0.08)
+        n_brk = int(broken.sum())
+        ruptures[t] = n_brk
+        if n_brk > 0:
+            old_stress = stress[broken].copy()
+            k[broken] = np.maximum(0.02, k[broken] * (1.0 - drop_frac))
+            ell[broken] += slip_frac * (du[broken] - ell[broken])
+            scar_count[broken] += 1
+            strain = du - ell
+            stress = k * w_geom * K0 * strain
+            abs_stress = np.abs(stress)
+            if len(rupture_edge_log) < 20000:
+                idxs = np.where(broken)[0]
+                drops = np.abs(old_stress - stress[broken])
+                for idx, drp in zip(idxs, drops):
+                    rupture_edge_log.append((t, int(idx), float(drp)))
+
+        # 4. Fast elastic wave update (symplectic Euler)
+        force = -ground * u - gamma * v
+        np.add.at(force, ea, stress)
+        np.add.at(force, eb, -stress)
+        v += dt * force
+        u += dt * v
+
+        # 5. Subcritical stress-corrosion (fatigue) vs Healing/Re-welding
+        # Load ratio rho_s = |stress| / eff_thresh
+        load_ratio = abs_stress / (eff_thresh + 1e-9)
+        # Nonlinear subcritical weakening kicks in above ~0.55 of threshold:
+        # (stresses that didn't break immediately slowly erode k -> delayed aftershocks!)
+        subcrit = fatigue_rate * np.maximum(0.0, load_ratio - 0.50) ** 3
+        # Healing happens fastest when bond is unloaded (low load_ratio), slowed when stressed!
+        heal = heal_rate * (1.0 - k) * np.exp(-2.5 * load_ratio)
+        dk = heal - subcrit * k
+        # Re-welding adapts rest offset ell toward current du as bond heals
+        ell += (creep_rate + weld_rate_mult * np.maximum(0.0, heal)) * (du - ell)
+        k = np.clip(k + dk, 0.02, 1.0)
+
+        audio_L[t] = v[pL]
+        audio_R[t] = v[pR]
+
+        if t in (2000, 7999, 11000, 15999):
+            snapshots[t] = {'k': k.copy(), 'u': u.copy(), 'ell': ell.copy(), 'stress': stress.copy(), 'scar': scar_count.copy()}
+
+    # Avalanche extraction
+    rt = np.where(ruptures > 0)[0]
+    avalanches = []
+    if len(rt) > 0:
+        s0 = e0 = rt[0]
+        sz = int(ruptures[s0])
+        for x in rt[1:]:
+            if x - e0 <= 25:
+                e0 = x
+                sz += int(ruptures[x])
+            else:
+                avalanches.append((int(s0), int(e0), sz))
+                s0 = e0 = x
+                sz = int(ruptures[x])
+        avalanches.append((int(s0), int(e0), sz))
+
+    return {
+        'N': N, 'ea': ea, 'eb': eb, 'ex': ex, 'ey': ey,
+        'ruptures': ruptures, 'avalanches': avalanches,
+        'audio_L': audio_L, 'audio_R': audio_R,
+        'snapshots': snapshots, 'scar_count': scar_count, 'k': k, 'ell': ell,
+        'rupture_log': rupture_edge_log
+    }
+
+# Test dynamic wave world vs overdamped control (same seed, same drive!)
+res_dyn  = run_seismic_world(gamma=0.035)
+res_damp = run_seismic_world(gamma=0.35)  # 10x higher damping -> suppresses propagating elastic waves
+
+for name, r in [('DYNAMIC (gamma=0.035)', res_dyn), ('OVERDAMPED CONTROL (gamma=0.35)', res_damp)]:
+    av_b = [a for a in r['avalanches'] if a[0] < 8000]
+    av_a = [a for a in r['avalanches'] if a[0] >= 8000]
+    sz_b = [a[2] for a in av_b]
+    sz_a = [a[2] for a in av_a]
+    ieis = np.diff([a[0] for a in r['avalanches']]) if len(r['avalanches']) > 1 else np.array([])
+    cv_iei = float(np.std(ieis) / (np.mean(ieis) + 1e-9)) if len(ieis) > 1 else 0.0
+    print(f"=== {name} ===")
+    print(f"  Total ruptures: {r['ruptures'].sum()} (during drive: {r['ruptures'][:8000].sum()}, AFTER stop: {r['ruptures'][8000:].sum()})")
+    print(f"  Avalanches: before={len(av_b)}, AFTER={len(av_a)} | IEI CV={cv_iei:.2f} (1.0=Poisson, >1=clustered)")
+    if sz_b: print(f"  During-drive avalanche sizes: med={np.median(sz_b):.1f}, max={max(sz_b)}, top5={sorted(sz_b, reverse=True)[:5]}")
+    if sz_a: print(f"  POST-DRIVE aftershocks (start,end,size): {av_a[:15]}")
+    print(f"  Scarred edges: {(r['scar_count']>0).sum()}/{len(r['scar_count'])}, max scars on one bond={r['scar_count'].max()}")
+    print(f"  Audio L peak/RMS during: {np.max(np.abs(r['audio_L'][:8000])):.4f} / {np.sqrt(np.mean(r['audio_L'][:8000]**2)):.5f}")
+    print(f"  Audio L peak/RMS AFTER:  {np.max(np.abs(r['audio_L'][8000:])):.4f} / {np.sqrt(np.mean(r['audio_L'][8000:]**2)):.5f}")
+```
+
+```
+=== DYNAMIC (gamma=0.035) ===
+  Total ruptures: 1093 (during drive: 1093, AFTER stop: 0)
+  Avalanches: before=45, AFTER=0 | IEI CV=1.03 (1.0=Poisson, >1=clustered)
+  During-drive avalanche sizes: med=4.0, max=256, top5=[256, 107, 101, 85, 61]
+  Scarred edges: 589/1806, max scars on one bond=7
+  Audio L peak/RMS during: 0.0846 / 0.01564
+  Audio L peak/RMS AFTER:  0.0200 / 0.00163
+=== OVERDAMPED CONTROL (gamma=0.35) ===
+  Total ruptures: 915 (during drive: 913, AFTER stop: 2)
+  Avalanches: before=57, AFTER=0 | IEI CV=0.88 (1.0=Poisson, >1=clustered)
+  During-drive avalanche sizes: med=5.0, max=153, top5=[153, 84, 64, 61, 59]
+  Scarred edges: 515/1806, max scars on one bond=8
+  Audio L peak/RMS during: 0.1090 / 0.00705
+  Audio L peak/RMS AFTER:  0.0048 / 0.00023
+```
+
+```python
+import numpy as np
+
+def build_mesh(N):
+    edges = []
+    for y in range(N):
+        for x in range(N):
+            i = y * N + x
+            if x + 1 < N: edges.append((i, i + 1, 1.0))
+            if y + 1 < N: edges.append((i, i + N, 1.0))
+            if x + 1 < N and y + 1 < N: edges.append((i, i + N + 1, 0.7071))
+            if x - 1 >= 0 and y + 1 < N: edges.append((i, i + N - 1, 0.7071))
+    ea = np.array([e[0] for e in edges], dtype=np.int32)
+    eb = np.array([e[1] for e in edges], dtype=np.int32)
+    w_geom = np.array([e[2] for e in edges], dtype=np.float64)
+    return ea, eb, w_geom
+
+def run_seismic_v2(N=22, steps=20000, stop_drive=8000, seed=20261005,
+                   drive_rate=0.0022, tau_crit_base=0.18,
+                   heal_k=0.00025, heal_s=0.00018, fatigue_s=0.0045,
+                   drop_frac=0.82, slip_frac=0.68,
+                   gamma=0.030, K0=1.0, ground=0.012, dt=0.12,
+                   weld_mult=2.5, creep_rate=0.00002,
+                   enable_fatigue=True):
+    rng = np.random.default_rng(seed)
+    ea, eb, w_geom = build_mesh(N)
+    num_nodes = N * N
+    num_edges = len(ea)
+
+    ex = 0.5 * ((ea % N) + (eb % N)) / (N - 1)
+    ey = 0.5 * ((ea // N) + (eb // N)) / (N - 1)
+    edx = ((eb % N) - (ea % N)).astype(float)
+    edy = ((eb // N) - (ea // N)).astype(float)
+    elen = np.hypot(edx, edy)
+    e_ux, e_uy = edx / elen, edy / elen
+
+    # Quenched baseline fracture toughness per bond
+    tau0 = tau_crit_base * (0.75 + 0.50 * rng.random(num_edges))
+
+    u = np.zeros(num_nodes)
+    v = np.zeros(num_nodes)
+    k = np.ones(num_edges)        # elastic stiffness in [0.02, 1.0]
+    s = np.ones(num_edges)        # intact strength fraction in [0.15, 1.0] (erodes under subcritical stress!)
+    ell = np.zeros(num_edges)     # eigenstrain / geometric incompatibility
+    scar_count = np.zeros(num_edges, dtype=np.int32)
+
+    drivers = np.array([[0.32, 0.42, 0.4], [0.68, 0.58, 2.7]])
+    d_turns = 0.05 * rng.standard_normal((steps, len(drivers)))
+
+    pL = int(0.25*(N-1)) + int(0.5*(N-1))*N
+    pR = int(0.75*(N-1)) + int(0.5*(N-1))*N
+    audio_L = np.zeros(steps)
+    audio_R = np.zeros(steps)
+    ruptures = np.zeros(steps, dtype=np.int32)
+    rupture_log = []
+    snapshots = {}
+
+    for t in range(steps):
+        if t < stop_drive:
+            for d in range(len(drivers)):
+                drivers[d, 2] += d_turns[t, d]
+                drivers[d, 0] += 0.00085 * np.cos(drivers[d, 2])
+                drivers[d, 1] += 0.00085 * np.sin(drivers[d, 2])
+                if drivers[d, 0] < 0.14 or drivers[d, 0] > 0.86:
+                    drivers[d, 2] = np.pi - drivers[d, 2]
+                    drivers[d, 0] = np.clip(drivers[d, 0], 0.14, 0.86)
+                if drivers[d, 1] < 0.14 or drivers[d, 1] > 0.86:
+                    drivers[d, 2] = -drivers[d, 2]
+                    drivers[d, 1] = np.clip(drivers[d, 1], 0.14, 0.86)
+                dx = ex - drivers[d, 0]
+                dy = ey - drivers[d, 1]
+                w = np.exp(-(dx*dx + dy*dy) / (2 * 0.065**2))
+                align = e_ux * np.cos(drivers[d, 2]) + e_uy * np.sin(drivers[d, 2])
+                ell += drive_rate * w * align
+
+        du = u[eb] - u[ea]
+        strain = du - ell
+        stress = k * w_geom * K0 * strain
+        abs_stress = np.abs(stress)
+
+        # Effective threshold depends on strength s (not stiffness k!)
+        # Wait: when k is very small (freshly snapped), bond can't re-snap until it heals somewhat (k > 0.25)
+        eff_thresh = tau0 * s
+        broken = (abs_stress > eff_thresh) & (k > 0.25)
+        n_brk = int(broken.sum())
+        ruptures[t] = n_brk
+        if n_brk > 0:
+            old_stress = stress[broken].copy()
+            k[broken] = np.maximum(0.02, k[broken] * (1.0 - drop_frac))
+            # Strength also drops slightly on rupture (creates fault weakness memory)
+            s[broken] = np.maximum(0.25, s[broken] * 0.70)
+            ell[broken] += slip_frac * (du[broken] - ell[broken])
+            scar_count[broken] += 1
+            strain = du - ell
+            stress = k * w_geom * K0 * strain
+            abs_stress = np.abs(stress)
+            for idx, drp in zip(np.where(broken)[0], np.abs(old_stress - stress[broken])):
+                rupture_log.append((t, int(idx), float(drp)))
+
+        force = -ground * u - gamma * v
+        np.add.at(force, ea, stress)
+        np.add.at(force, eb, -stress)
+        v += dt * force
+        u += dt * v
+
+        # Subcritical stress-corrosion erodes STRENGTH s while stiffness k holds load!
+        # Healing restores k and s when bond is relatively unloaded.
+        load_ratio = abs_stress / (eff_thresh + 1e-9)
+        subcrit = (fatigue_s * np.maximum(0.0, load_ratio - 0.35) ** 3) if enable_fatigue else 0.0
+        dk = heal_k * (1.0 - k) * np.exp(-2.0 * load_ratio)
+        ds = heal_s * (1.0 - s) * np.exp(-3.0 * load_ratio) - subcrit * s
+        # Healing welds ell toward current geometry; tiny global creep
+        ell += (creep_rate + weld_mult * np.maximum(0.0, dk)) * (du - ell)
+        k = np.clip(k + dk, 0.02, 1.0)
+        s = np.clip(s + ds, 0.15, 1.0)
+
+        audio_L[t] = v[pL]
+        audio_R[t] = v[pR]
+
+        if t in (0, 4000, 7999, 12000, 19999):
+            snapshots[t] = {'k': k.copy(), 's': s.copy(), 'u': u.copy(), 'ell': ell.copy(),
+                            'stress': stress.copy(), 'scar': scar_count.copy()}
+
+    rt = np.where(ruptures > 0)[0]
+    avalanches = []
+    if len(rt) > 0:
+        s0 = e0 = rt[0]
+        sz = int(ruptures[s0])
+        for x in rt[1:]:
+            if x - e0 <= 25:
+                e0 = x
+                sz += int(ruptures[x])
+            else:
+                avalanches.append((int(s0), int(e0), sz))
+                s0 = e0 = x
+                sz = int(ruptures[x])
+        avalanches.append((int(s0), int(e0), sz))
+
+    return {
+        'N': N, 'ea': ea, 'eb': eb, 'w_geom': w_geom, 'ex': ex, 'ey': ey,
+        'ruptures': ruptures, 'avalanches': avalanches,
+        'audio_L': audio_L, 'audio_R': audio_R,
+        'snapshots': snapshots, 'scar_count': scar_count, 'rupture_log': rupture_log
+    }
+
+for label, kw in [
+    ('DYNAMIC + FATIGUE (main)', dict(gamma=0.030, enable_fatigue=True)),
+    ('DYNAMIC, NO-FATIGUE control', dict(gamma=0.030, enable_fatigue=False)),
+    ('OVERDAMPED + FATIGUE control', dict(gamma=0.30, enable_fatigue=True)),
+]:
+    r = run_seismic_v2(**kw)
+    av_b = [a for a in r['avalanches'] if a[0] < 8000]
+    av_a = [a for a in r['avalanches'] if a[0] >= 8000]
+    sz_b = [a[2] for a in av_b]
+    sz_a = [a[2] for a in av_a]
+    print(f"=== {label} ===")
+    print(f"  During drive (0..8000):     {len(av_b):3d} avalanches, {r['ruptures'][:8000].sum():4d} ruptures, max_sz={max(sz_b) if sz_b else 0}")
+    print(f"  POST-DRIVE (8000..20000):   {len(av_a):3d} avalanches, {r['ruptures'][8000:].sum():4d} ruptures, max_sz={max(sz_a) if sz_a else 0}")
+    if av_a:
+        print(f"  Aftershock times (first 15): {[(a[0]-8000, a[2]) for a in av_a[:15]]}")
+        print(f"  Last aftershock at: t={av_a[-1][0]} (+{av_a[-1][0]-8000} steps after drive stopped!)")
+    print(f"  Scarred edges: {(r['scar_count']>0).sum()}/{len(r['scar_count'])}, max scars={r['scar_count'].max()}")
+    print(f"  Audio L RMS/peak (during): {np.sqrt(np.mean(r['audio_L'][:8000]**2)):.5f} / {np.max(np.abs(r['audio_L'][:8000])):.4f}")
+    print(f"  Audio L RMS/peak (AFTER):  {np.sqrt(np.mean(r['audio_L'][8000:]**2)):.5f} / {np.max(np.abs(r['audio_L'][8000:])):.4f}")
+```
+
+```
+=== DYNAMIC + FATIGUE (main) ===
+  During drive (0..8000):      53 avalanches,  924 ruptures, max_sz=179
+  POST-DRIVE (8000..20000):    45 avalanches,   66 ruptures, max_sz=9
+  Aftershock times (first 15): [(90, 1), (145, 1), (172, 6), (394, 9), (537, 1), (571, 1), (702, 2), (796, 1), (875, 1), (971, 1), (1015, 2), (1133, 2), (1203, 2), (1361, 1), (1540, 1)]
+  Last aftershock at: t=18291 (+10291 steps after drive stopped!)
+  Scarred edges: 692/1806, max scars=5
+  Audio L RMS/peak (during): 0.01789 / 0.1226
+  Audio L RMS/peak (AFTER):  0.00280 / 0.0267
+=== DYNAMIC, NO-FATIGUE control ===
+  During drive (0..8000):      53 avalanches,  705 ruptures, max_sz=136
+  POST-DRIVE (8000..20000):     2 avalanches,    2 ruptures, max_sz=1
+  Aftershock times (first 15): [(612, 1), (4855, 1)]
+  Last aftershock at: t=12855 (+4855 steps after drive stopped!)
+  Scarred edges: 568/1806, max scars=5
+  Audio L RMS/peak (during): 0.01495 / 0.1084
+  Audio L RMS/peak (AFTER):  0.00152 / 0.0198
+=== OVERDAMPED + FATIGUE control ===
+  During drive (0..8000):      60 avalanches,  903 ruptures, max_sz=113
+  POST-DRIVE (8000..20000):    60 avalanches,   79 ruptures, max_sz=3
+  Aftershock times (first 15): [(44, 1), (147, 2), (196, 2), (234, 1), (271, 2), (347, 3), (403, 2), (505, 2), (553, 3), (665, 2), (814, 2), (934, 1), (986, 1), (1140, 2), (1221, 1)]
+  Last aftershock at: t=19788 (+11788 steps after drive stopped!)
+  Scarred edges: 681/1806, max scars=5
+  Audio L RMS/peak (during): 0.00926 / 0.1090
+  Audio L RMS/peak (AFTER):  0.00066 / 0.0189
+```
+
+```python
+import numpy as np
+
+def build_mesh(N):
+    edges = []
+    for y in range(N):
+        for x in range(N):
+            i = y * N + x
+            if x + 1 < N: edges.append((i, i + 1, 1.0))
+            if y + 1 < N: edges.append((i, i + N, 1.0))
+            if x + 1 < N and y + 1 < N: edges.append((i, i + N + 1, 0.7071))
+            if x - 1 >= 0 and y + 1 < N: edges.append((i, i + N - 1, 0.7071))
+    ea = np.array([e[0] for e in edges], dtype=np.int32)
+    eb = np.array([e[1] for e in edges], dtype=np.int32)
+    w_geom = np.array([e[2] for e in edges], dtype=np.float64)
+    return ea, eb, w_geom
+
+def run_seismic_v3(N=22, steps=20000, stop_drive=8000, seed=20261005,
+                   drive_rate=0.0022, tau_crit_base=0.18,
+                   heal_k=0.00025, heal_s=0.00018, fatigue_s=0.0045,
+                   drop_frac=0.82, slip_frac=0.68,
+                   gamma=0.030, K0=1.0, ground=0.012, dt=0.11,
+                   weld_mult=2.5, creep_rate=0.00002,
+                   scar_memory=True, callus_rate=0.00015, scar_ceiling_drop=0.22,
+                   breathing=False):
+    """
+    scar_memory=True:
+      Each bond has an evolving target stiffness k_eq in [0.18, 1.65]:
+        - Rupture permanently lowers k_eq (a softened fault zone / acoustic baffle)
+        - Sustained sub-threshold load (0.25 < load_ratio < 0.75) slowly calcifies k_eq upward
+          (a load-bearing stiff rib / callus!)
+      Note: dt=0.11 is chosen so even at k_eq=1.65 explicit symplectic Euler is strictly stable!
+    """
+    rng = np.random.default_rng(seed)
+    ea, eb, w_geom = build_mesh(N)
+    num_nodes = N * N
+    num_edges = len(ea)
+
+    ex = 0.5 * ((ea % N) + (eb % N)) / (N - 1)
+    ey = 0.5 * ((ea // N) + (eb // N)) / (N - 1)
+    edx = ((eb % N) - (ea % N)).astype(float)
+    edy = ((eb // N) - (ea // N)).astype(float)
+    elen = np.hypot(edx, edy)
+    e_ux, e_uy = edx / elen, edy / elen
+
+    tau0 = tau_crit_base * (0.75 + 0.50 * rng.random(num_edges))
+
+    u = np.zeros(num_nodes)
+    v = np.zeros(num_nodes)
+    k = np.ones(num_edges)
+    k_eq = np.ones(num_edges)     # evolving healed stiffness target (structural-acoustic memory!)
+    s = np.ones(num_edges)
+    ell = np.zeros(num_edges)
+    scar_count = np.zeros(num_edges, dtype=np.int32)
+
+    drivers = np.array([[0.32, 0.42, 0.4], [0.68, 0.58, 2.7]])
+    d_turns = 0.05 * rng.standard_normal((steps, len(drivers)))
+
+    pL = int(0.25*(N-1)) + int(0.5*(N-1))*N
+    pR = int(0.75*(N-1)) + int(0.5*(N-1))*N
+    audio_L = np.zeros(steps)
+    audio_R = np.zeros(steps)
+    ruptures = np.zeros(steps, dtype=np.int32)
+    snapshots = {}
+
+    for t in range(steps):
+        if t < stop_drive:
+            for d in range(len(drivers)):
+                drivers[d, 2] += d_turns[t, d]
+                drivers[d, 0] += 0.00085 * np.cos(drivers[d, 2])
+                drivers[d, 1] += 0.00085 * np.sin(drivers[d, 2])
+                if drivers[d, 0] < 0.14 or drivers[d, 0] > 0.86:
+                    drivers[d, 2] = np.pi - drivers[d, 2]
+                    drivers[d, 0] = np.clip(drivers[d, 0], 0.14, 0.86)
+                if drivers[d, 1] < 0.14 or drivers[d, 1] > 0.86:
+                    drivers[d, 2] = -drivers[d, 2]
+                    drivers[d, 1] = np.clip(drivers[d, 1], 0.14, 0.86)
+                dx = ex - drivers[d, 0]
+                dy = ey - drivers[d, 1]
+                w = np.exp(-(dx*dx + dy*dy) / (2 * 0.065**2))
+                align = e_ux * np.cos(drivers[d, 2]) + e_uy * np.sin(drivers[d, 2])
+                ell += drive_rate * w * align
+
+        du = u[eb] - u[ea]
+        strain = du - ell
+        if breathing:
+            # Damaged bonds close under compression (strain < 0) with higher stiffness, open under tension!
+            k_eff = np.where(strain < 0, k + 0.5 * (k_eq - k), k)
+        else:
+            k_eff = k
+        stress = k_eff * w_geom * K0 * strain
+        abs_stress = np.abs(stress)
+
+        eff_thresh = tau0 * s
+        broken = (abs_stress > eff_thresh) & (k > 0.20)
+        n_brk = int(broken.sum())
+        ruptures[t] = n_brk
+        if n_brk > 0:
+            k[broken] = np.maximum(0.02, k[broken] * (1.0 - drop_frac))
+            s[broken] = np.maximum(0.25, s[broken] * 0.70)
+            if scar_memory:
+                k_eq[broken] = np.maximum(0.16, k_eq[broken] * (1.0 - scar_ceiling_drop))
+            ell[broken] += slip_frac * (du[broken] - ell[broken])
+            scar_count[broken] += 1
+            strain = du - ell
+            k_eff = np.where(strain < 0, k + 0.5 * (k_eq - k), k) if breathing else k
+            stress = k_eff * w_geom * K0 * strain
+            abs_stress = np.abs(stress)
+
+        force = -ground * u - gamma * v
+        np.add.at(force, ea, stress)
+        np.add.at(force, eb, -stress)
+        v += dt * force
+        u += dt * v
+
+        load_ratio = abs_stress / (eff_thresh + 1e-9)
+        subcrit = fatigue_s * np.maximum(0.0, load_ratio - 0.35) ** 3
+        dk = heal_k * (k_eq - k) * np.exp(-2.0 * load_ratio)
+        ds = heal_s * (1.0 - s) * np.exp(-3.0 * load_ratio) - subcrit * s
+        if scar_memory:
+            # Sustained moderate load on intact bonds slowly calcifies/stiffens them (Wolff's law / work-hardening!)
+            calcify_band = np.clip((load_ratio - 0.20) * (0.85 - load_ratio) * 6.0, 0.0, 1.0)
+            k_eq = np.clip(k_eq + callus_rate * calcify_band * (1.65 - k_eq) * (k > 0.5), 0.16, 1.65)
+        ell += (creep_rate + weld_mult * np.maximum(0.0, dk)) * (du - ell)
+        k = np.clip(k + dk, 0.02, 1.65)
+        s = np.clip(s + ds, 0.15, 1.0)
+
+        audio_L[t] = v[pL]
+        audio_R[t] = v[pR]
+
+        if t in (0, 7999, 19999):
+            snapshots[t] = {'k': k.copy(), 'k_eq': k_eq.copy(), 's': s.copy(), 'scar': scar_count.copy(), 'ell': ell.copy()}
+
+    return {
+        'N': N, 'ea': ea, 'eb': eb, 'w_geom': w_geom, 'ex': ex, 'ey': ey,
+        'ruptures': ruptures, 'audio_L': audio_L, 'audio_R': audio_R,
+        'snapshots': snapshots, 'scar_count': scar_count
+    }
+
+def probe_modal_spectrum(N, ea, eb, w_geom, k_snap, dt=0.11, gamma=0.025, ground=0.012, n_steps=4096):
+    """Exact impulse response of frozen stiffness field k_snap from center-left strike -> right pickup."""
+    num_nodes = N * N
+    u = np.zeros(num_nodes)
+    v = np.zeros(num_nodes)
+    strike = int(0.35*(N-1)) + int(0.45*(N-1))*N
+    pL = int(0.25*(N-1)) + int(0.5*(N-1))*N
+    pR = int(0.75*(N-1)) + int(0.5*(N-1))*N
+    v[strike] = 1.0
+    outL = np.zeros(n_steps)
+    outR = np.zeros(n_steps)
+    kw = k_snap * w_geom
+    for t in range(n_steps):
+        stress = kw * (u[eb] - u[ea])
+        force = -ground * u - gamma * v
+        np.add.at(force, ea, stress)
+        np.add.at(force, eb, -stress)
+        v += dt * force
+        u += dt * v
+        outL[t] = v[pL]
+        outR[t] = v[pR]
+    # Compute normalized log-magnitude spectrum and centroid & spectral distance
+    SL = np.abs(np.fft.rfft(outL * np.hanning(n_steps)))
+    SR = np.abs(np.fft.rfft(outR * np.hanning(n_steps)))
+    f = np.fft.rfftfreq(n_steps, d=1.0)
+    cL = float(np.sum(f * SL) / (np.sum(SL) + 1e-12))
+    cR = float(np.sum(f * SR) / (np.sum(SR) + 1e-12))
+    # Also top 5 peak frequencies
+    peaks_idx = np.argsort(SR)[-5:][::-1]
+    return SL, SR, cL, cR, float(np.sqrt(np.mean(outR**2))), [round(float(f[i]), 4) for i in peaks_idx]
+
+for label, kw in [
+    ('v2 (NO scar memory: heals back to k=1)', dict(scar_memory=False, breathing=False)),
+    ('v3 (SCAR+CALLUS memory: soft faults + stiff ribs)', dict(scar_memory=True, breathing=False)),
+    ('v3b (SCAR+CALLUS + BREATHING cracks)', dict(scar_memory=True, breathing=True)),
+]:
+    r = run_seismic_v3(**kw)
+    print(f"\n================ {label} ================")
+    print(f"Ruptures: during={r['ruptures'][:8000].sum()}, AFTER={r['ruptures'][8000:].sum()}, finite={np.isfinite(r['audio_L']).all()}")
+    S0L, S0R, c0L, c0R, rms0, pk0 = probe_modal_spectrum(r['N'], r['ea'], r['eb'], r['w_geom'], r['snapshots'][0]['k'])
+    for t_snap in [0, 7999, 19999]:
+        ks = r['snapshots'][t_snap]['k']
+        keq = r['snapshots'][t_snap]['k_eq']
+        SL, SR, cL, cR, rms, pks = probe_modal_spectrum(r['N'], r['ea'], r['eb'], r['w_geom'], ks)
+        # Cosine similarity & log-spectral L2 distance vs t=0
+        cos_sim = float(np.dot(SR, S0R) / (np.linalg.norm(SR)*np.linalg.norm(S0R) + 1e-12))
+        log_dist = float(np.sqrt(np.mean((np.log10(SR+1e-6) - np.log10(S0R+1e-6))**2)))
+        print(f"  t={t_snap:5d} | k:[{ks.min():.2f}, med={np.median(ks):.2f}, {ks.max():.2f}] k_eq:[{keq.min():.2f},{keq.max():.2f}] | "
+              f"centR={cR:.4f} rmsR={rms:.4f} | spec_cos_vs_t0={cos_sim:.3f} log_dist={log_dist:.3f}")
+```
+
+```
+================ v2 (NO scar memory: heals back to k=1) ================
+Ruptures: during=959, AFTER=72, finite=True
+  t=    0 | k:[1.00, med=1.00, 1.00] k_eq:[1.00,1.00] | centR=0.0396 rmsR=0.0098 | spec_cos_vs_t0=1.000 log_dist=0.000
+  t= 7999 | k:[0.08, med=1.00, 1.00] k_eq:[1.00,1.00] | centR=0.0296 rmsR=0.0085 | spec_cos_vs_t0=0.277 log_dist=0.668
+  t=19999 | k:[0.16, med=1.00, 1.00] k_eq:[1.00,1.00] | centR=0.0382 rmsR=0.0094 | spec_cos_vs_t0=0.496 log_dist=0.201
+
+================ v3 (SCAR+CALLUS memory: soft faults + stiff ribs) ================
+Ruptures: during=894, AFTER=54, finite=True
+  t=    0 | k:[1.00, med=1.00, 1.00] k_eq:[1.00,1.00] | centR=0.0396 rmsR=0.0098 | spec_cos_vs_t0=1.000 log_dist=0.000
+  t= 7999 | k:[0.06, med=1.00, 1.12] k_eq:[0.48,1.29] | centR=0.0277 rmsR=0.0093 | spec_cos_vs_t0=0.211 log_dist=0.691
+  t=19999 | k:[0.12, med=1.00, 1.35] k_eq:[0.41,1.49] | centR=0.0358 rmsR=0.0102 | spec_cos_vs_t0=0.340 log_dist=0.323
+
+================ v3b (SCAR+CALLUS + BREATHING cracks) ================
+Ruptures: during=1058, AFTER=84, finite=True
+  t=    0 | k:[1.00, med=1.00, 1.00] k_eq:[1.00,1.00] | centR=0.0396 rmsR=0.0098 | spec_cos_vs_t0=1.000 log_dist=0.000
+  t= 7999 | k:[0.04, med=1.00, 1.12] k_eq:[0.48,1.29] | centR=0.0252 rmsR=0.0095 | spec_cos_vs_t0=0.212 log_dist=0.813
+  t=19999 | k:[0.04, med=1.00, 1.34] k_eq:[0.37,1.48] | centR=0.0338 rmsR=0.0128 | spec_cos_vs_t0=0.297 log_dist=0.430
+```
+
+```python
+import numpy as np
+
+# 1. Inspect spatial structure + multi-seed diversity + long-run stability + breathing-crack energy check!
+
+def ascii_map(grid, chars=" .:-=+*#%@"):
+    lo, hi = grid.min(), grid.max()
+    if hi - lo < 1e-12:
+        return "\n".join(["." * grid.shape[1]] * grid.shape[0])
+    norm = (grid - lo) / (hi - lo)
+    idx = np.clip((norm * (len(chars) - 1)).astype(int), 0, len(chars) - 1)
+    return "\n".join("".join(chars[c] for c in row) for row in idx)
+
+def node_field_from_edges(N, ea, eb, vals):
+    acc = np.zeros(N * N)
+    cnt = np.zeros(N * N)
+    np.add.at(acc, ea, vals)
+    np.add.at(acc, eb, vals)
+    np.add.at(cnt, ea, 1.0)
+    np.add.at(cnt, eb, 1.0)
+    return (acc / np.maximum(cnt, 1.0)).reshape(N, N)
+
+# Run 3 seeds of v3b (SCAR+CALLUS+BREATHING) and compare morphology + spectra + energy stability
+results = {}
+spectra_late = {}
+for seed in [20261005, 20261006, 20261007]:
+    r = run_seismic_v3(N=22, steps=20000, stop_drive=8000, seed=seed,
+                       scar_memory=True, breathing=True)
+    results[seed] = r
+    SL, SR, cL, cR, rms, pks = probe_modal_spectrum(r['N'], r['ea'], r['eb'], r['w_geom'], r['snapshots'][19999]['k'])
+    spectra_late[seed] = SR
+    keq = r['snapshots'][19999]['k_eq']
+    k_end = r['snapshots'][19999]['k']
+    # Fractions of soft-scarred (<0.75), neutral (0.75..1.10), calcified-rib (>1.10)
+    f_soft = float((keq < 0.75).mean())
+    f_mid  = float(((keq >= 0.75) & (keq <= 1.10)).mean())
+    f_rib  = float((keq > 1.10).mean())
+    # Check late audio energy (last 2000 steps) to verify no numerical energy blowup from breathing cracks
+    late_rms = float(np.sqrt(np.mean(r['audio_L'][-2000:]**2)))
+    late_max = float(np.max(np.abs(r['audio_L'][-2000:])))
+    print(f"Seed {seed}: rup_drive={r['ruptures'][:8000].sum():4d}, rup_after={r['ruptures'][8000:].sum():3d} | "
+          f"soft={f_soft:.2f} mid={f_mid:.2f} rib={f_rib:.2f} | centR={cR:.4f} | late_rms={late_rms:.5f} late_max={late_max:.4f}")
+
+# Pairwise spectral similarity between different seeds at t=19999 (do different histories yield distinct voices?)
+print("\nCross-seed late acoustic spectrum cosine similarity (1.0 = identical, lower = distinct worlds):")
+seeds = [20261005, 20261006, 20261007]
+for i in range(len(seeds)):
+    for j in range(i+1, len(seeds)):
+        a, b = spectra_late[seeds[i]], spectra_late[seeds[j]]
+        cos = float(np.dot(a, b) / (np.linalg.norm(a)*np.linalg.norm(b) + 1e-12))
+        ld = float(np.sqrt(np.mean((np.log10(a+1e-6) - np.log10(b+1e-6))**2)))
+        print(f"  {seeds[i]} vs {seeds[j]}: cos={cos:.3f}, log_dist={ld:.3f}")
+
+# Print spatial map of k_eq (soft faults = '.', neutral = ':', stiff calcified ribs = '#@') for seed 20261005
+r0 = results[20261005]
+keq_grid = node_field_from_edges(r0['N'], r0['ea'], r0['eb'], r0['snapshots'][19999]['k_eq'])
+scar_grid = node_field_from_edges(r0['N'], r0['ea'], r0['eb'], r0['snapshots'][19999]['scar'])
+print("\nSeed 20261005 at t=19999 — Healed Stiffness Field k_eq (. = soft fault canyon, #/@ = calcified rib):")
+print(ascii_map(keq_grid))
+print("\nSeed 20261005 at t=19999 — Cumulative Fracture Scar Map (. = intact, #/@ = repeated fault line):")
+print(ascii_map(scar_grid))
+```
+
+```
+Seed 20261005: rup_drive=1058, rup_after= 84 | soft=0.19 mid=0.64 rib=0.17 | centR=0.0338 | late_rms=0.00081 late_max=0.0030
+Seed 20261006: rup_drive=1185, rup_after=154 | soft=0.23 mid=0.60 rib=0.17 | centR=0.0248 | late_rms=0.00158 late_max=0.0049
+Seed 20261007: rup_drive=1112, rup_after= 99 | soft=0.20 mid=0.63 rib=0.17 | centR=0.0280 | late_rms=0.00057 late_max=0.0024
+
+Cross-seed late acoustic spectrum cosine similarity (1.0 = identical, lower = distinct worlds):
+  20261005 vs 20261006: cos=0.334, log_dist=0.382
+  20261005 vs 20261007: cos=0.509, log_dist=0.213
+  20261006 vs 20261007: cos=0.565, log_dist=0.285
+
+Seed 20261005 at t=19999 — Healed Stiffness Field k_eq (. = soft fault canyon, #/@ = calcified rib):
+++++++++**++++++++++++
++++++++++*#**+++++++++
++++++*+**=+***++++++++
++++++*++=--=*+**++++++
+++*+*=--++=++*+*++++++
+++**=-:.+*-=--=+#+++++
++****+-:=+=+:..=+***++
++**-===*#==+   =+++#++
++++-:=*+*-*-. .=+=*#++
++*-::..:::=-. .+=*##++
++*=::.:.:.=:. .:=*=*++
++++----=-::::..:=+#*++
+++#+--:+=-+:-==*+#*+++
+++==:.:=-::.:==##*++++
++++-:::--.  :-+=*+*+++
++++===::..  -.:=*+*+++
+++*+::::.:::---=***+++
+++*=::::.:-.=-+**=*+++
+++**-------:---=-*#+++
++++*#+++===+=-:==*#+++
+++++***++**+**=*##++++
+++++++++++**+#@*++++++
+
+Seed 20261005 at t=19999 — Cumulative Fracture Scar Map (. = intact, #/@ = repeated fault line):
+                      
+                      
+        .:..          
+      .:----::        
+     :==:--::::       
+   .:-+*::-=+=-:      
+   .:.++-:--***-.     
+  .=-:-:.:=+%@#=:..   
+  :=+-::.::+#%#=--.   
+  -++***==:=*%*-=:.   
+  :=+#*#**=*#%#*--:   
+   -==++=++****+=:    
+   :-++:-=:*=-=:.     
+  .-+**+-+***++:      
+  .-=+*++##%*++-      
+   :-=++##%%+#+=:.    
+   .=+=+**++=++=:.    
+   :=-++*+=*--:.::    
+   .--=====+=--:-.    
+     ...:--:::-:.     
+          ..  .
+```
+
+```python
+import numpy as np
+
+# TEST 1: Is breathing-crack explicit integration strictly dissipative when unforced?
+def test_breathing_energy(N=22, steps=8000, gamma=0.030, dt=0.11):
+    ea, eb, w_geom = build_mesh(N)
+    num_nodes = N * N
+    num_edges = len(ea)
+    rng = np.random.default_rng(42)
+    # Mix of damaged (k=0.15, k_eq=0.8) and intact bonds
+    k = np.where(rng.random(num_edges) < 0.35, 0.15, 1.0)
+    k_eq = np.ones(num_edges)
+    ell = 0.05 * rng.standard_normal(num_edges)
+    u = np.zeros(num_nodes)
+    v = np.zeros(num_nodes)
+    v[N*N//2] = 0.5  # strong initial impulse
+
+    KE = np.zeros(steps)
+    for t in range(steps):
+        strain = (u[eb] - u[ea]) - ell
+        k_eff = np.where(strain < 0, k + 0.5 * (k_eq - k), k)
+        stress = k_eff * w_geom * strain
+        force = -0.012 * u - gamma * v
+        np.add.at(force, ea, stress)
+        np.add.at(force, eb, -stress)
+        v += dt * force
+        u += dt * v
+        KE[t] = 0.5 * np.sum(v * v)
+    return KE[0], KE[1000], KE[4000], KE[-1], KE.max()
+
+print("TEST 1 (Breathing-crack energy dissipation, unforced):")
+for g in [0.005, 0.015, 0.030]:
+    e0, e1, e4, eend, emax = test_breathing_energy(gamma=g)
+    print(f"  gamma={g:.3f} | KE(0)={e0:.5e} -> KE(1k)={e1:.5e} -> KE(4k)={e4:.5e} -> KE(8k)={eend:.5e} | max={emax:.5e}")
+
+# TEST 2: Long-run continuous driving (40,000 steps, NO stop!) — does it saturate to uniform soft mush?
+r_long = run_seismic_v3(N=22, steps=40000, stop_drive=40000, seed=20261005,
+                        scar_memory=True, breathing=True)
+keq_end = r_long['snapshots'][19999]['k_eq'] if 19999 in r_long['snapshots'] else None
+# Let's check actual end k_eq by modifying or checking final stats directly in a quick loop:
+def run_long_check(steps=40000, seed=20261005, scar_floor=0.16, slow_recover=0.0):
+    rng = np.random.default_rng(seed)
+    N = 22
+    ea, eb, w_geom = build_mesh(N)
+    num_nodes, num_edges = N*N, len(ea)
+    ex = 0.5 * ((ea % N) + (eb % N)) / (N - 1)
+    ey = 0.5 * ((ea // N) + (eb // N)) / (N - 1)
+    edx = ((eb % N) - (ea % N)).astype(float)
+    edy = ((eb // N) - (ea // N)).astype(float)
+    elen = np.hypot(edx, edy)
+    e_ux, e_uy = edx / elen, edy / elen
+    tau0 = 0.18 * (0.75 + 0.50 * rng.random(num_edges))
+    u = np.zeros(num_nodes); v = np.zeros(num_nodes)
+    k = np.ones(num_edges); k_eq = np.ones(num_edges); s = np.ones(num_edges); ell = np.zeros(num_edges)
+    drivers = np.array([[0.32, 0.42, 0.4], [0.68, 0.58, 2.7]])
+    d_turns = 0.05 * rng.standard_normal((steps, 2))
+    out = []
+    rup_window = 0
+    for t in range(steps):
+        for d in range(2):
+            drivers[d, 2] += d_turns[t, d]
+            drivers[d, 0] += 0.00085 * np.cos(drivers[d, 2])
+            drivers[d, 1] += 0.00085 * np.sin(drivers[d, 2])
+            if drivers[d, 0] < 0.14 or drivers[d, 0] > 0.86:
+                drivers[d, 2] = np.pi - drivers[d, 2]; drivers[d, 0] = np.clip(drivers[d, 0], 0.14, 0.86)
+            if drivers[d, 1] < 0.14 or drivers[d, 1] > 0.86:
+                drivers[d, 2] = -drivers[d, 2]; drivers[d, 1] = np.clip(drivers[d, 1], 0.14, 0.86)
+            dx = ex - drivers[d, 0]; dy = ey - drivers[d, 1]
+            w = np.exp(-(dx*dx + dy*dy) / (2 * 0.065**2))
+            ell += 0.0022 * w * (e_ux * np.cos(drivers[d, 2]) + e_uy * np.sin(drivers[d, 2]))
+        du = u[eb] - u[ea]; strain = du - ell
+        k_eff = np.where(strain < 0, k + 0.5 * (k_eq - k), k)
+        stress = k_eff * w_geom * strain
+        abs_stress = np.abs(stress)
+        eff_thresh = tau0 * s
+        broken = (abs_stress > eff_thresh) & (k > 0.20)
+        n_brk = int(broken.sum())
+        rup_window += n_brk
+        if n_brk > 0:
+            k[broken] = np.maximum(0.02, k[broken] * 0.18)
+            s[broken] = np.maximum(0.25, s[broken] * 0.70)
+            k_eq[broken] = np.maximum(scar_floor, k_eq[broken] * 0.78)
+            ell[broken] += 0.68 * (du[broken] - ell[broken])
+            strain = du - ell
+            k_eff = np.where(strain < 0, k + 0.5 * (k_eq - k), k)
+            stress = k_eff * w_geom * strain
+            abs_stress = np.abs(stress)
+        force = -0.012 * u - 0.030 * v
+        np.add.at(force, ea, stress); np.add.at(force, eb, -stress)
+        v += 0.11 * force; u += 0.11 * v
+        load_ratio = abs_stress / (eff_thresh + 1e-9)
+        subcrit = 0.0045 * np.maximum(0.0, load_ratio - 0.35) ** 3
+        dk = 0.00025 * (k_eq - k) * np.exp(-2.0 * load_ratio)
+        ds = 0.00018 * (1.0 - s) * np.exp(-3.0 * load_ratio) - subcrit * s
+        calcify_band = np.clip((load_ratio - 0.20) * (0.85 - load_ratio) * 6.0, 0.0, 1.0)
+        # Note: slow_recover allows very old scars to gradually re-mineralize toward 1.0 if unruptured
+        k_eq = np.clip(k_eq + 0.00015 * calcify_band * (1.65 - k_eq) * (k > 0.5)
+                       + slow_recover * (1.0 - k_eq), scar_floor, 1.65)
+        ell += (0.00002 + 2.5 * np.maximum(0.0, dk)) * (du - ell)
+        k = np.clip(k + dk, 0.02, 1.65)
+        s = np.clip(s + ds, 0.15, 1.0)
+        if (t + 1) % 8000 == 0:
+            out.append((t+1, rup_window, float((k_eq<0.75).mean()), float((k_eq>1.10).mean()), float(k_eq.std()), float(np.abs(v).max())))
+            rup_window = 0
+    return out
+
+print("\nTEST 2a (40k continuous drive, NO slow k_eq recovery):")
+for row in run_long_check(slow_recover=0.0):
+    print(f"  t={row[0]:5d} | rup_8k={row[1]:4d} | soft={row[2]:.2f} rib={row[3]:.2f} std(k_eq)={row[4]:.3f} max|v|={row[5]:.4f}")
+
+print("\nTEST 2b (40k continuous drive, WITH very slow geological turnover slow_recover=1.5e-5):")
+for row in run_long_check(slow_recover=1.5e-5):
+    print(f"  t={row[0]:5d} | rup_8k={row[1]:4d} | soft={row[2]:.2f} rib={row[3]:.2f} std(k_eq)={row[4]:.3f} max|v|={row[5]:.4f}")
+```
+
+```
+TEST 1 (Breathing-crack energy dissipation, unforced):
+  gamma=0.005 | KE(0)=1.55758e-01 -> KE(1k)=1.68582e-01 -> KE(4k)=3.50853e-02 -> KE(8k)=3.72442e-03 | max=4.39197e-01
+  gamma=0.015 | KE(0)=1.55480e-01 -> KE(1k)=5.28423e-02 -> KE(4k)=4.10113e-04 -> KE(8k)=5.79956e-07 | max=4.36093e-01
+  gamma=0.030 | KE(0)=1.55063e-01 -> KE(1k)=9.95417e-03 -> KE(4k)=5.30774e-07 -> KE(8k)=1.00594e-12 | max=4.31485e-01
+
+TEST 2a (40k continuous drive, NO slow k_eq recovery):
+  t= 8000 | rup_8k=1058 | soft=0.17 rib=0.12 std(k_eq)=0.171 max|v|=0.0473
+  t=16000 | rup_8k=1117 | soft=0.37 rib=0.13 std(k_eq)=0.239 max|v|=0.0602
+  t=24000 | rup_8k= 806 | soft=0.45 rib=0.14 std(k_eq)=0.280 max|v|=0.0508
+  t=32000 | rup_8k= 628 | soft=0.47 rib=0.16 std(k_eq)=0.314 max|v|=0.0421
+  t=40000 | rup_8k= 431 | soft=0.48 rib=0.17 std(k_eq)=0.338 max|v|=0.0793
+
+TEST 2b (40k continuous drive, WITH very slow geological turnover slow_recover=1.5e-5):
+  t= 8000 | rup_8k=1058 | soft=0.17 rib=0.11 std(k_eq)=0.163 max|v|=0.0338
+  t=16000 | rup_8k=1136 | soft=0.35 rib=0.13 std(k_eq)=0.218 max|v|=0.0613
+  t=24000 | rup_8k= 842 | soft=0.41 rib=0.13 std(k_eq)=0.242 max|v|=0.0312
+  t=32000 | rup_8k= 695 | soft=0.43 rib=0.13 std(k_eq)=0.257 max|v|=0.0372
+  t=40000 | rup_8k= 549 | soft=0.43 rib=0.15 std(k_eq)=0.265 max|v|=0.0453
+```
+
+---
+
+## You
+
+방금 서비스 오류로 응답이 중단됐다. 이전 연구와 Python 실행 결과는 현재 대화에 남아 있으니, **처음부터 다시 시작하지 말고 마지막으로 성공한 실험에서 이어서 진행해줘.**
+
+마지막으로 완료된 것은 TEST 2a/2b의 40,000스텝 장기 구동 실험이다.
+
+기존 Experiment A/B, Seismic v2/v3/v3b, 다중 시드 실험, 음향 스펙트럼 비교, 장기 구동 실험을 통해 이미 확인한 결과를 활용해라. 불필요하게 동일 실험을 반복하지 마라.
+
+연구 방향을 내가 새로 지정하지는 않겠다. 네가 지금까지 발견한 현상 중 가장 흥미롭고 가치 있다고 판단한 것을 자유롭게 더 탐색해도 좋고, 새로운 실험이나 독립적인 프로토타입으로 발전시켜도 좋다.
+
+다만 장시간 실행 전에 현재 확보된 코드, 파라미터, 핵심 결과와 미해결 질문을 간결하게 정리해 두고, 이후 실험은 단계적으로 진행해라. 실행 오류나 서비스 중단이 발생하더라도 이전 결과를 잃지 않도록 재현 가능한 형태로 남겨라.
+
+실험 결과의 흥미로움과 별개로 수치 안정성, 인과적 해석, 대조군의 적절성을 비판적으로 검토해라. 예측과 일치한 결과가 나왔다고 곧바로 가설이 완전히 검증됐다고 판단하지는 마라.
+
+**기존 ANT를 개선해야 한다는 의무는 없다. 네가 발견한 세계 자체를 독립적으로 발전시켜도 된다.**
+
+지금까지의 연구 흐름과 네가 형성한 질문을 유지하면서 자율적으로 계속 진행해줘.
+
+---
+
+## AI Studio
+
+```python
+import numpy as np
+
+# ============================================================
+# STAGE 1: CRITICAL VERIFICATION
+#   (A1) Exact Total Energy Passivity (gamma=0) for Breathing Cracks:
+#        Sharp piecewise-linear vs Smooth C1 asymmetric spring potential
+#   (A2) Torus (Boundary-Free) Control:
+#        Do soft fault canyons + calcified ribs form in the BULK without box confinement?
+# ============================================================
+
+def build_mesh_periodic(N, periodic=False):
+    edges = []
+    for y in range(N):
+        for x in range(N):
+            i = y * N + x
+            # East
+            if periodic or x + 1 < N:
+                edges.append((i, y * N + (x + 1) % N, 1.0, 1.0, 0.0))
+            # South
+            if periodic or y + 1 < N:
+                edges.append((i, ((y + 1) % N) * N + x, 1.0, 0.0, 1.0))
+            # South-East
+            if periodic or (x + 1 < N and y + 1 < N):
+                edges.append((i, ((y + 1) % N) * N + (x + 1) % N, 0.70710678, 0.70710678, 0.70710678))
+            # South-West
+            if periodic or (x - 1 >= 0 and y + 1 < N):
+                edges.append((i, ((y + 1) % N) * N + (x - 1) % N, 0.70710678, -0.70710678, 0.70710678))
+    ea = np.array([e[0] for e in edges], dtype=np.int32)
+    eb = np.array([e[1] for e in edges], dtype=np.int32)
+    w_geom = np.array([e[2] for e in edges], dtype=np.float64)
+    eux = np.array([e[3] for e in edges], dtype=np.float64)
+    euy = np.array([e[4] for e in edges], dtype=np.float64)
+    return ea, eb, w_geom, eux, euy
+
+# --- (A1) Strict Hamiltonian Energy Check (gamma = 0) ---
+def check_hamiltonian_energy(mode='piecewise', steps=6000, dt=0.10):
+    """
+    Smooth C1 asymmetric contact potential V(eps):
+      Let k_open = k, k_closed = k + 0.5*(k_eq - k), delta_k = k_closed - k_open >= 0.
+      Force F(eps) = k_open * eps + delta_k * 0.5 * (eps - sqrt(eps^2 + eps0^2))
+      Check:
+        - When eps >> eps0 (tension):  0.5*(eps - sqrt(eps^2+eps0^2)) -> 0  => F ~ k_open * eps
+        - When eps << -eps0 (compress): 0.5*(eps - sqrt(eps^2+eps0^2)) -> eps => F ~ k_closed * eps
+        - Exact antiderivative potential V(eps):
+            V_open(eps) = 0.5 * k_open * eps^2
+            V_asym(eps) = delta_k * 0.25 * (eps^2 - eps*sqrt(eps^2+eps0^2) - eps0^2 * arcsinh(eps/eps0))
+          Wait: check d/deps of [eps*sqrt(eps^2+a^2) + a^2*arcsinh(eps/a)] = 2*sqrt(eps^2+a^2)!
+          So d/deps of [0.25*(eps^2 - eps*sqrt(eps^2+a^2) - a^2*arcsinh(eps/a))]
+            = 0.5*eps - 0.5*sqrt(eps^2+a^2) = 0.5*(eps - sqrt(eps^2+a^2))! Exact!
+          Wait: at eps=0, F(0) = -0.5*delta_k*eps0 != 0! To ensure F(0) = 0 cleanly:
+          Use phi(eps) = eps * 0.5 * (1 - eps / sqrt(eps^2 + eps0^2))?
+          Even simpler: F(eps) = k_open * eps - delta_k * softplus_neg(eps) where F(0)=0:
+          Let g(eps) = 0.5*(eps - sqrt(eps^2 + eps0^2)) + 0.5*eps0 -> at eps=0, g(0)=0, g'(0)=0.5!
+          Check: as eps -> +inf, g(eps) -> +0.5*eps0 (tiny constant offset); better:
+          Integrate k_eff(s) = k_open + delta_k * 0.5 * (1 - tanh(s / eps0))?
+          OR simplest exact C1 spline (zero at eps=0, exact slope k_open for eps>eps0, exact k_closed for eps<-eps0):
+            For eps >= 0: F = k_open * eps,  V = 0.5 * k_open * eps^2
+            For eps <  0: F = k_closed * eps, V = 0.5 * k_closed * eps^2
+          Notice piecewise-linear IS ALREADY C1 in V(eps) (continuous force F(0)=0, jump only in F'(0))!
+          Let's compare piecewise-linear vs C2 cubic-smoothed transition around eps=0!
+    """
+    N = 16
+    ea, eb, w_geom, _, _ = build_mesh_periodic(N, periodic=False)
+    rng = np.random.default_rng(123)
+    k = np.where(rng.random(len(ea)) < 0.4, 0.15, 1.0)
+    k_eq = np.ones(len(ea))
+    dk_c = 0.5 * (k_eq - k)
+    ell = 0.03 * rng.standard_normal(len(ea))
+    u = np.zeros(N * N)
+    v = np.zeros(N * N)
+    v[N*N//2] = 0.4
+    eps0 = 0.015  # smoothing scale for C2 variant
+
+    def force_and_pe(u_vec):
+        eps = (u_vec[eb] - u_vec[ea]) - ell
+        if mode == 'piecewise':
+            k_eff = np.where(eps < 0, k + dk_c, k)
+            f_e = k_eff * w_geom * eps
+            pe_e = 0.5 * k_eff * w_geom * eps * eps
+        else:
+            # Exact C2 transition on [-eps0, +eps0]:
+            # k_eff'(eps) smooth, F(0)=0, exact antiderivative!
+            # Use smooth negative part: neg(x) = 0.5*(x - sqrt(x^2 + a^2)) + 0.5*a is C_inf
+            # Wait: F = k*eps + dk_c * 0.5*(eps - sqrt(eps^2 + a^2) + a) -> at eps=+inf, residual = +0.5*dk_c*a
+            # Better: C2 cubic spline on [-a, 0] for extra restoring force:
+            # For eps >= 0: extra_F = 0, extra_V = 0
+            # For -a < eps < 0: extra_F = dk_c * (-eps^2 / a) ? wait at -a, extra_F = -dk_c*a, slope = +2*dk_c (too steep).
+            # Standard C2 Hermite on [-a, 0] with extra_F(0)=0, extra_F'(0)=0, extra_F(-a)=-dk_c*a/2, extra_F'(-a)=dk_c:
+            # Even simpler: extra_V(eps) = 0 for eps>=0; for eps<0, extra_F = dk_c * (eps + a*tanh(-eps/a)? no)
+            # Simplest exact C2: for eps < 0, s = -eps > 0:
+            #   extra_F(eps) = -dk_c * (s^2 / (s + eps0))  => at s=0: F=0, F'=0! As s->inf: F ~ -dk_c*s!
+            #   Exact integral: int_0^s (t^2/(t+a)) dt = 0.5*s^2 - a*s + a^2*ln(1 + s/a)!
+            s = np.maximum(0.0, -eps)
+            extra_f = -dk_c * (s * s / (s + eps0))
+            extra_v = dk_c * (0.5 * s * s - eps0 * s + eps0 * eps0 * np.log1p(s / eps0))
+            f_e = w_geom * (k * eps + extra_f)
+            pe_e = w_geom * (0.5 * k * eps * eps + extra_v)
+        pe = float(np.sum(pe_e) + 0.5 * 0.012 * np.sum(u_vec * u_vec))
+        return f_e, pe
+
+    E = np.zeros(steps)
+    # Use Velocity Verlet (second-order symplectic!)
+    f_e, pe = force_and_pe(u)
+    acc = -0.012 * u
+    np.add.at(acc, ea, f_e); np.add.at(acc, eb, -f_e)
+    for t in range(steps):
+        v_half = v + 0.5 * dt * acc
+        u = u + dt * v_half
+        f_e, pe = force_and_pe(u)
+        acc = -0.012 * u
+        np.add.at(acc, ea, f_e); np.add.at(acc, eb, -f_e)
+        v = v_half + 0.5 * dt * acc
+        E[t] = 0.5 * float(np.sum(v * v)) + pe
+    rel_drift = (E[-1] - E[0]) / E[0]
+    rel_max_dev = np.max(np.abs(E - E[0])) / E[0]
+    return E[0], E[-1], rel_drift, rel_max_dev
+
+print("=== (A1) Strict Unforced Hamiltonian Conservation (gamma=0, Velocity Verlet, 6000 steps) ===")
+for m in ['piecewise', 'smooth_C2']:
+    e0, e1, drift, mdev = check_hamiltonian_energy(mode=m)
+    print(f"  {m:10s} | E0={e0:.6f} -> E_end={e1:.6f} | rel_drift={drift:+.3e} | max_rel_dev={mdev:.3e}")
+
+# --- (A2) Boundary-Free Periodic Torus Control ---
+def run_torus_control(N=22, steps=16000, stop_drive=8000, seed=20261005, periodic=True):
+    rng = np.random.default_rng(seed)
+    ea, eb, w_geom, eux, euy = build_mesh_periodic(N, periodic=periodic)
+    num_nodes, num_edges = N*N, len(ea)
+    # Node coordinates in [0, 1)
+    nx = (np.arange(num_nodes) % N) / N
+    ny = (np.arange(num_nodes) // N) / N
+    # Edge midpoint on torus (using ea + 0.5*step)
+    ex = (nx[ea] + 0.5 * eux / N) % 1.0
+    ey = (ny[ea] + 0.5 * euy / N) % 1.0
+
+    tau0 = 0.18 * (0.75 + 0.50 * rng.random(num_edges))
+    u = np.zeros(num_nodes); v = np.zeros(num_nodes)
+    k = np.ones(num_edges); k_eq = np.ones(num_edges); s = np.ones(num_edges); ell = np.zeros(num_edges)
+    scar = np.zeros(num_edges, dtype=np.int32)
+    drivers = np.array([[0.32, 0.42, 0.4], [0.68, 0.58, 2.7]])
+    d_turns = 0.05 * rng.standard_normal((steps, 2))
+    eps0 = 0.015
+    rup_during = 0; rup_after = 0
+
+    for t in range(steps):
+        if t < stop_drive:
+            for d in range(2):
+                drivers[d, 2] += d_turns[t, d]
+                drivers[d, 0] = (drivers[d, 0] + 0.00085 * np.cos(drivers[d, 2])) % 1.0
+                drivers[d, 1] = (drivers[d, 1] + 0.00085 * np.sin(drivers[d, 2])) % 1.0
+                dx = ex - drivers[d, 0]
+                dy = ey - drivers[d, 1]
+                if periodic:
+                    dx -= np.round(dx)
+                    dy -= np.round(dy)
+                w = np.exp(-(dx*dx + dy*dy) / (2 * 0.065**2))
+                ell += 0.0022 * w * (eux * np.cos(drivers[d, 2]) + euy * np.sin(drivers[d, 2]))
+
+        du = u[eb] - u[ea]
+        eps = du - ell
+        # Smooth C2 breathing crack force!
+        neg = np.maximum(0.0, -eps)
+        dk_c = 0.5 * np.maximum(0.0, k_eq - k)
+        stress = w_geom * (k * eps - dk_c * (neg * neg / (neg + eps0)))
+        abs_stress = np.abs(stress)
+
+        eff_thresh = tau0 * s
+        broken = (abs_stress > eff_thresh) & (k > 0.20)
+        n_brk = int(broken.sum())
+        if t < stop_drive: rup_during += n_brk
+        else: rup_after += n_brk
+        if n_brk > 0:
+            k[broken] = np.maximum(0.02, k[broken] * 0.18)
+            s[broken] = np.maximum(0.25, s[broken] * 0.70)
+            k_eq[broken] = np.maximum(0.16, k_eq[broken] * 0.78)
+            ell[broken] += 0.68 * (du[broken] - ell[broken])
+            scar[broken] += 1
+            eps = du - ell
+            neg = np.maximum(0.0, -eps)
+            dk_c = 0.5 * np.maximum(0.0, k_eq - k)
+            stress = w_geom * (k * eps - dk_c * (neg * neg / (neg + eps0)))
+            abs_stress = np.abs(stress)
+
+        force = -0.012 * u - 0.030 * v
+        np.add.at(force, ea, stress); np.add.at(force, eb, -stress)
+        v += 0.11 * force; u += 0.11 * v
+
+        load_ratio = abs_stress / (eff_thresh + 1e-9)
+        subcrit = 0.0045 * np.maximum(0.0, load_ratio - 0.35) ** 3
+        dk = 0.00025 * (k_eq - k) * np.exp(-2.0 * load_ratio)
+        ds = 0.00018 * (1.0 - s) * np.exp(-3.0 * load_ratio) - subcrit * s
+        calcify_band = np.clip((load_ratio - 0.20) * (0.85 - load_ratio) * 6.0, 0.0, 1.0)
+        k_eq = np.clip(k_eq + 0.00015 * calcify_band * (1.65 - k_eq) * (k > 0.5), 0.16, 1.65)
+        ell += (0.00002 + 2.5 * np.maximum(0.0, dk)) * (du - ell)
+        k = np.clip(k + dk, 0.02, 1.65)
+        s = np.clip(s + ds, 0.15, 1.0)
+
+    # Spatial autocorrelation (Moran's I proxy: correlation of k_eq across adjacent nodes)
+    acc = np.zeros(num_nodes); cnt = np.zeros(num_nodes)
+    np.add.at(acc, ea, k_eq); np.add.at(acc, eb, k_eq)
+    np.add.at(cnt, ea, 1.0);  np.add.at(cnt, eb, 1.0)
+    node_keq = acc / np.maximum(cnt, 1.0)
+    # Spatial correlation between connected nodes
+    n_mu = node_keq.mean(); n_var = node_keq.var() + 1e-12
+    moran = float(np.mean((node_keq[ea] - n_mu) * (node_keq[eb] - n_mu)) / n_var)
+    return {
+        'rup_during': rup_during, 'rup_after': rup_after,
+        'soft': float((k_eq < 0.75).mean()), 'rib': float((k_eq > 1.10).mean()),
+        'keq_min': float(k_eq.min()), 'keq_max': float(k_eq.max()), 'keq_std': float(k_eq.std()),
+        'moran': moran, 'node_keq': node_keq.reshape(N, N)
+    }
+
+print("\n=== (A2) Periodic Torus (NO boundaries, NO box confinement) vs Free Box ===")
+for seed in [20261005, 20261006, 20261007]:
+    rt = run_torus_control(seed=seed, periodic=True)
+    print(f"  Torus seed {seed}: rup_drive={rt['rup_during']:4d}, rup_after={rt['rup_after']:3d} | "
+          f"soft={rt['soft']:.2f} rib={rt['rib']:.2f} k_eq:[{rt['keq_min']:.2f},{rt['keq_max']:.2f}] std={rt['keq_std']:.3f} | Moran_I={rt['moran']:.3f}")
+
+# Print Torus k_eq map for seed 20261005
+rt0 = run_torus_control(seed=20261005, periodic=True)
+chars = " .:-=+*#%@"
+g = rt0['node_keq']
+norm = (g - g.min()) / (g.max() - g.min() + 1e-12)
+idx = np.clip((norm * (len(chars) - 1)).astype(int), 0, len(chars) - 1)
+print("\nTorus Seed 20261005 k_eq map (. = soft fault canyon, #/@ = calcified rib — zero box boundaries!):")
+print("\n".join("".join(chars[c] for c in row) for row in idx))
+```
+
+```
+=== (A1) Strict Unforced Hamiltonian Conservation (gamma=0, Velocity Verlet, 6000 steps) ===
+  piecewise  | E0=0.370561 -> E_end=0.370474 | rel_drift=-2.337e-04 | max_rel_dev=1.286e-03
+  smooth_C2  | E0=0.358482 -> E_end=0.358597 | rel_drift=+3.196e-04 | max_rel_dev=1.268e-03
+
+=== (A2) Periodic Torus (NO boundaries, NO box confinement) vs Free Box ===
+  Torus seed 20261005: rup_drive=2333, rup_after=151 | soft=0.42 rib=0.15 k_eq:[0.48,1.47] std=0.222 | Moran_I=0.618
+  Torus seed 20261006: rup_drive=2190, rup_after=203 | soft=0.41 rib=0.15 k_eq:[0.38,1.46] std=0.228 | Moran_I=0.665
+  Torus seed 20261007: rup_drive=2073, rup_after=165 | soft=0.34 rib=0.18 k_eq:[0.48,1.46] std=0.232 | Moran_I=0.594
+
+Torus Seed 20261005 k_eq map (. = soft fault canyon, #/@ = calcified rib — zero box boundaries!):
+-=::=++=-+===-.:::.  :
+---:===-.:=+*+:  .::.:
+:-::.::..-=***.  .=++.
+..... :-:.=+++:.-=+#*:
+...   .-=++++==:-=#**=
+::..  :-=+*+=.++-+*%+:
+..:.:.:=+%+-=-+**++#=-
+-..:..:-=#+:.-*+::.:-=
+-..:-:- :---.-+= : .:-
+.::::-.:::-::+-: .:::-
+=-:-:-:-::::++...:..-:
+-=-*+*+=:.:--  ..:.:..
+.:+#*#*:::::. .:::::..
+ -+%#*#*=..:. .:::::: 
+..---=-++:.:   .:.::..
+:.:+:...:.......-.:.:.
+. +*-:--.  -:.-=.:::--
+:.:+++*--  .::-.--=---
+: :--***=..::- ..--=-:
+. .==*##+--:-.: .:-..:
+: .--*#*+:=#=:....-:.:
+:.:=***=-=+#-:.:::=. :
+```
+
+```python
+import numpy as np
+
+# ============================================================
+# STAGE 2A: Bidirectional Loop Test (Matched-Seed A/B)
+# Compare BLIND wandering drivers vs COUPLED drivers that feel:
+#   1) Acoustic shockwaves |v| (local wave velocity kicks heading + brief scatter)
+#   2) Local stiffness topography grad(k_eq) (slight deflection away from hard ribs
+#      or along fault channels — test BOTH signs + neutral!)
+# ============================================================
+
+def run_coupled_ab(mode='blind', N=22, steps=16000, stop_drive=10000, seed=20261005):
+    rng = np.random.default_rng(seed)
+    ea, eb, w_geom, eux, euy = build_mesh_periodic(N, periodic=True)
+    num_nodes, num_edges = N*N, len(ea)
+    nx = (np.arange(num_nodes) % N) / N
+    ny = (np.arange(num_nodes) // N) / N
+    ex = (nx[ea] + 0.5 * eux / N) % 1.0
+    ey = (ny[ea] + 0.5 * euy / N) % 1.0
+
+    tau0 = 0.18 * (0.75 + 0.50 * rng.random(num_edges))
+    u = np.zeros(num_nodes); v = np.zeros(num_nodes)
+    k = np.ones(num_edges); k_eq = np.ones(num_edges); s = np.ones(num_edges); ell = np.zeros(num_edges)
+
+    drivers = np.array([[0.32, 0.42, 0.4], [0.68, 0.58, 2.7]])
+    d_turns = 0.05 * rng.standard_normal((steps, 2))
+    eps0 = 0.015
+
+    # Track driver spatial coverage (how many unique cells visited -> detects trapping!)
+    visited = np.zeros((N, N), dtype=np.int32)
+    shock_kicks = 0
+    rup_during = 0; rup_after = 0
+
+    for t in range(steps):
+        if t < stop_drive:
+            # Compute node-averaged k_eq and |v| only if coupled (every 10 steps for topography, every step for shock)
+            if mode != 'blind':
+                v_grid = np.abs(v).reshape(N, N)
+                if t % 10 == 0:
+                    acc = np.zeros(num_nodes); cnt = np.zeros(num_nodes)
+                    np.add.at(acc, ea, k_eq); np.add.at(acc, eb, k_eq)
+                    np.add.at(cnt, ea, 1.0);  np.add.at(cnt, eb, 1.0)
+                    keq_grid = (acc / np.maximum(cnt, 1.0)).reshape(N, N)
+
+            for d in range(2):
+                turn = d_turns[t, d]
+                speed = 0.00085
+                if mode != 'blind':
+                    gx = int(drivers[d, 0] * N) % N
+                    gy = int(drivers[d, 1] * N) % N
+                    # Local stiffness gradient (periodic finite diff)
+                    dkx = 0.5 * (keq_grid[gy, (gx + 1) % N] - keq_grid[gy, (gx - 1) % N])
+                    dky = 0.5 * (keq_grid[(gy + 1) % N, gx] - keq_grid[(gy - 1) % N, gx])
+                    # Local acoustic shock gradient & amplitude
+                    v_loc = v_grid[gy, gx]
+                    dvx = 0.5 * (v_grid[gy, (gx + 1) % N] - v_grid[gy, (gx - 1) % N])
+                    dvy = 0.5 * (v_grid[(gy + 1) % N, gx] - v_grid[(gy - 1) % N, gx])
+
+                    hx, hy = np.cos(drivers[d, 2]), np.sin(drivers[d, 2])
+                    # Cross product h x grad gives signed steering torque
+                    if mode == 'seek_ribs':
+                        # Steers gently toward stiffer intact ground (avoids already-shattered canyons!)
+                        torque_topo = 0.06 * (hx * dky - hy * dkx)
+                    elif mode == 'follow_faults':
+                        # Steers gently into softened fault zones
+                        torque_topo = -0.06 * (hx * dky - hy * dkx)
+                    else:
+                        torque_topo = 0.0
+                    # Acoustic shock repels driver away from active rupture wave + momentary recoil speed
+                    torque_shock = -0.8 * (hx * dvy - hy * dvx)
+                    if v_loc > 0.015:
+                        shock_kicks += 1
+                        speed *= (1.0 + np.tanh(v_loc * 15.0))
+                    turn += torque_topo + torque_shock
+
+                drivers[d, 2] += turn
+                drivers[d, 0] = (drivers[d, 0] + speed * np.cos(drivers[d, 2])) % 1.0
+                drivers[d, 1] = (drivers[d, 1] + speed * np.sin(drivers[d, 2])) % 1.0
+                visited[int(drivers[d, 1] * N) % N, int(drivers[d, 0] * N) % N] += 1
+
+                dx = ex - drivers[d, 0]; dx -= np.round(dx)
+                dy = ey - drivers[d, 1]; dy -= np.round(dy)
+                w = np.exp(-(dx*dx + dy*dy) / (2 * 0.065**2))
+                ell += 0.0022 * w * (eux * np.cos(drivers[d, 2]) + euy * np.sin(drivers[d, 2]))
+
+        du = u[eb] - u[ea]
+        eps = du - ell
+        neg = np.maximum(0.0, -eps)
+        dk_c = 0.5 * np.maximum(0.0, k_eq - k)
+        stress = w_geom * (k * eps - dk_c * (neg * neg / (neg + eps0)))
+        abs_stress = np.abs(stress)
+
+        eff_thresh = tau0 * s
+        broken = (abs_stress > eff_thresh) & (k > 0.20)
+        n_brk = int(broken.sum())
+        if t < stop_drive: rup_during += n_brk
+        else: rup_after += n_brk
+        if n_brk > 0:
+            k[broken] = np.maximum(0.02, k[broken] * 0.18)
+            s[broken] = np.maximum(0.25, s[broken] * 0.70)
+            k_eq[broken] = np.maximum(0.16, k_eq[broken] * 0.78)
+            ell[broken] += 0.68 * (du[broken] - ell[broken])
+            eps = du - ell
+            neg = np.maximum(0.0, -eps)
+            dk_c = 0.5 * np.maximum(0.0, k_eq - k)
+            stress = w_geom * (k * eps - dk_c * (neg * neg / (neg + eps0)))
+            abs_stress = np.abs(stress)
+
+        force = -0.012 * u - 0.030 * v
+        np.add.at(force, ea, stress); np.add.at(force, eb, -stress)
+        v += 0.11 * force; u += 0.11 * v
+
+        load_ratio = abs_stress / (eff_thresh + 1e-9)
+        subcrit = 0.0045 * np.maximum(0.0, load_ratio - 0.35) ** 3
+        dk = 0.00025 * (k_eq - k) * np.exp(-2.0 * load_ratio)
+        ds = 0.00018 * (1.0 - s) * np.exp(-3.0 * load_ratio) - subcrit * s
+        calcify_band = np.clip((load_ratio - 0.20) * (0.85 - load_ratio) * 6.0, 0.0, 1.0)
+        k_eq = np.clip(k_eq + 0.00015 * calcify_band * (1.65 - k_eq) * (k > 0.5), 0.16, 1.65)
+        ell += (0.00002 + 2.5 * np.maximum(0.0, dk)) * (du - ell)
+        k = np.clip(k + dk, 0.02, 1.65)
+        s = np.clip(s + ds, 0.15, 1.0)
+
+    # Metrics: spatial coverage, entropy of visit distribution (trapping check!), morphology
+    p_vis = visited.ravel() / (visited.sum() + 1e-12)
+    vis_entropy = float(-np.sum(p_vis[p_vis > 0] * np.log(p_vis[p_vis > 0])) / np.log(N * N))
+    cov_frac = float((visited > 0).mean())
+    acc = np.zeros(num_nodes); cnt = np.zeros(num_nodes)
+    np.add.at(acc, ea, k_eq); np.add.at(acc, eb, k_eq)
+    np.add.at(cnt, ea, 1.0);  np.add.at(cnt, eb, 1.0)
+    node_keq = acc / np.maximum(cnt, 1.0)
+    moran = float(np.mean((node_keq[ea] - node_keq.mean()) * (node_keq[eb] - node_keq.mean())) / (node_keq.var() + 1e-12))
+    return dict(mode=mode, rup_during=rup_during, rup_after=rup_after,
+                cov=cov_frac, ent=vis_entropy, shock_kicks=shock_kicks,
+                soft=float((k_eq<0.75).mean()), rib=float((k_eq>1.10).mean()),
+                keq_std=float(k_eq.std()), moran=moran)
+
+print("=== STAGE 2A: Bidirectional Driver Coupling A/B (Seed 20261005, Torus) ===")
+for m in ['blind', 'shock_only', 'seek_ribs', 'follow_faults']:
+    res = run_coupled_ab(mode=m)
+    print(f"  {res['mode']:14s} | rup={res['rup_during']:4d}+{res['rup_after']:3d} | "
+          f"cov={res['cov']:.2f} vis_ent={res['ent']:.3f} shocks={res['shock_kicks']:4d} | "
+          f"soft={res['soft']:.2f} rib={res['rib']:.2f} std={res['keq_std']:.3f} Moran={res['moran']:.3f}")
+```
+
+```
+=== STAGE 2A: Bidirectional Driver Coupling A/B (Seed 20261005, Torus) ===
+  blind          | rup=2721+160 | cov=0.66 vis_ent=0.904 shocks=   0 | soft=0.52 rib=0.11 std=0.215 Moran=0.574
+  shock_only     | rup=2274+118 | cov=0.67 vis_ent=0.906 shocks=8880 | soft=0.39 rib=0.24 std=0.255 Moran=0.650
+  seek_ribs      | rup=2641+188 | cov=0.71 vis_ent=0.916 shocks=9261 | soft=0.50 rib=0.19 std=0.255 Moran=0.588
+  follow_faults  | rup=2483+187 | cov=0.71 vis_ent=0.915 shocks=9201 | soft=0.45 rib=0.21 std=0.255 Moran=0.604
+```
+
+```python
+import numpy as np
+
+# ============================================================
+# STAGE 2A-CONFIRM: Check shock_only vs blind across 3 seeds!
+# ============================================================
+print("=== STAGE 2A-CONFIRM: blind vs shock_only across 3 seeds (Torus) ===")
+for seed in [20261005, 20261006, 20261007]:
+    rb = run_coupled_ab(mode='blind', seed=seed)
+    rs = run_coupled_ab(mode='shock_only', seed=seed)
+    print(f"Seed {seed}:")
+    print(f"  blind      | rup={rb['rup_during']:4d}+{rb['rup_after']:3d} | soft={rb['soft']:.2f} rib={rb['rib']:.2f} std={rb['keq_std']:.3f} Moran={rb['moran']:.3f} ent={rb['ent']:.3f}")
+    print(f"  shock_only | rup={rs['rup_during']:4d}+{rs['rup_after']:3d} | soft={rs['soft']:.2f} rib={rs['rib']:.2f} std={rs['keq_std']:.3f} Moran={rs['moran']:.3f} ent={rs['ent']:.3f}")
+
+# ============================================================
+# STAGE 2B: REAL AUDIO-RATE DUAL-TIMESCALE TEST (Fs = 12,000 Hz)
+#   - N = 16 (256 nodes, 930 edges — fixed O(930) cost forever!)
+#   - Fast elastic wave & rupture check at audio rate (12,000 Hz)
+#   - Slow driving, healing, calcification, fatigue at 100 Hz (every 120 audio steps)
+#   - 12 real seconds: 0..7 s driven, 7..12 s ZERO external input (afterlife!)
+#   - Measure REAL Hz spectrum, dBFS, crest factor, avalanche duration (ms), stereo ILD
+# ============================================================
+def run_audio_rate_test(N=16, Fs=12000, duration_s=12.0, stop_s=7.0, seed=20261005):
+    rng = np.random.default_rng(seed)
+    ea, eb, w_geom, eux, euy = build_mesh_periodic(N, periodic=False)
+    num_nodes, num_edges = N*N, len(ea)
+    nx = (np.arange(num_nodes) % N) / (N - 1)
+    ny = (np.arange(num_nodes) // N) / (N - 1)
+    ex = 0.5 * (nx[ea] + nx[eb])
+    ey = 0.5 * (ny[ea] + ny[eb])
+
+    total_steps = int(Fs * duration_s)
+    stop_step = int(Fs * stop_s)
+    slow_stride = 120  # 100 Hz slow structural & driver update!
+    rupture_stride = 4 # 3000 Hz dynamic rupture check (0.33 ms resolution — captures ms crack propagation!)
+
+    tau0 = 0.16 * (0.75 + 0.50 * rng.random(num_edges))
+    u = np.zeros(num_nodes); v = np.zeros(num_nodes)
+    k = np.ones(num_edges); k_eq = np.ones(num_edges); s = np.ones(num_edges); ell = np.zeros(num_edges)
+
+    # Wave parameters tuned for rich audible band at Fs=12,000 Hz!
+    # dt_wave = 0.18 => CFL check: max nodal degree ~6.8, max k_eq=1.65 => max eigenvalue ~ 2 * 6.8 * 1.65 ~ 22.4
+    # stability needs dt_wave < 2 / sqrt(22.4) = 0.422. So dt_wave = 0.20 is super safe (< half CFL!)
+    # Frequency span at dt_wave = 0.20, Fs = 12,000 Hz:
+    #   ground = 0.008 -> f_min ~ sqrt(0.008)*0.20/(2*pi)*12000 ~ 34 Hz
+    #   f_max ~ sqrt(22.4)*0.20/(2*pi)*12000 ~ 1,808 Hz (+ breathing harmonics up to 5,000+ Hz!)
+    # Damping gamma_wave = 0.0045 -> amplitude decay time tau ~ 2 / (gamma * dt * Fs) ~ 0.185 s (sweet wood/ceramic/stone ring!)
+    dt_wave = 0.20
+    ground = 0.008
+    gamma_wave = 0.0045
+    eps0 = 0.012
+
+    drivers = np.array([[0.30, 0.40, 0.5], [0.70, 0.60, 2.6]])
+    pL = int(0.25*(N-1)) + int(0.5*(N-1))*N
+    pR = int(0.75*(N-1)) + int(0.5*(N-1))*N
+
+    audio_L = np.zeros(total_steps, dtype=np.float32)
+    audio_R = np.zeros(total_steps, dtype=np.float32)
+    rup_times = [] # (time_s, n_broken, mean_x)
+    v_peak_slow = np.zeros(num_nodes)
+
+    for step in range(total_steps):
+        du = u[eb] - u[ea]
+        eps = du - ell
+        neg = np.maximum(0.0, -eps)
+        dk_c = 0.5 * np.maximum(0.0, k_eq - k)
+        stress = w_geom * (k * eps - dk_c * (neg * neg / (neg + eps0)))
+
+        # Fast acoustic-speed rupture check every 0.33 ms
+        if step % rupture_stride == 0:
+            abs_stress = np.abs(stress)
+            eff_thresh = tau0 * s
+            broken = (abs_stress > eff_thresh) & (k > 0.20)
+            n_brk = int(broken.sum())
+            if n_brk > 0:
+                k[broken] = np.maximum(0.02, k[broken] * 0.18)
+                s[broken] = np.maximum(0.25, s[broken] * 0.70)
+                k_eq[broken] = np.maximum(0.16, k_eq[broken] * 0.78)
+                ell[broken] += 0.68 * (du[broken] - ell[broken])
+                # Recompute stress right away so impulse enters wave immediately!
+                eps = du - ell
+                neg = np.maximum(0.0, -eps)
+                dk_c = 0.5 * np.maximum(0.0, k_eq - k)
+                stress = w_geom * (k * eps - dk_c * (neg * neg / (neg + eps0)))
+                rup_times.append((step / Fs, n_brk, float(ex[broken].mean())))
+
+        # Wave step (12,000 Hz)
+        force = -ground * u - gamma_wave * v
+        np.add.at(force, ea, stress)
+        np.add.at(force, eb, -stress)
+        v += dt_wave * force
+        u += dt_wave * v
+
+        # Track envelope of |v| for slow shock-coupled drivers
+        av = np.abs(v)
+        v_peak_slow = np.maximum(v_peak_slow * 0.995, av)
+
+        audio_L[step] = v[pL]
+        audio_R[step] = v[pR]
+
+        # Slow structural & driver clock (100 Hz)
+        if step % slow_stride == 0:
+            if step < stop_step:
+                v_grid = v_peak_slow.reshape(N, N)
+                for d in range(2):
+                    gx = int(np.clip(drivers[d, 0] * (N - 1), 1, N - 2))
+                    gy = int(np.clip(drivers[d, 1] * (N - 1), 1, N - 2))
+                    dvx = 0.5 * (v_grid[gy, gx + 1] - v_grid[gy, gx - 1])
+                    dvy = 0.5 * (v_grid[gy + 1, gx] - v_grid[gy - 1, gx])
+                    hx, hy = np.cos(drivers[d, 2]), np.sin(drivers[d, 2])
+                    torque_shock = -1.2 * (hx * dvy - hy * dvx)
+                    speed = 0.0085 * (1.0 + np.tanh(v_grid[gy, gx] * 12.0))
+                    drivers[d, 2] += 0.16 * rng.standard_normal() + torque_shock
+                    drivers[d, 0] += speed * np.cos(drivers[d, 2])
+                    drivers[d, 1] += speed * np.sin(drivers[d, 2])
+                    if drivers[d, 0] < 0.12 or drivers[d, 0] > 0.88:
+                        drivers[d, 2] = np.pi - drivers[d, 2]; drivers[d, 0] = np.clip(drivers[d, 0], 0.12, 0.88)
+                    if drivers[d, 1] < 0.12 or drivers[d, 1] > 0.88:
+                        drivers[d, 2] = -drivers[d, 2]; drivers[d, 1] = np.clip(drivers[d, 1], 0.12, 0.88)
+                    dx = ex - drivers[d, 0]; dy = ey - drivers[d, 1]
+                    w = np.exp(-(dx*dx + dy*dy) / (2 * 0.075**2))
+                    ell += 0.020 * w * (eux * np.cos(drivers[d, 2]) + euy * np.sin(drivers[d, 2]))
+
+            abs_s = np.abs(stress)
+            eff_th = tau0 * s
+            lr = abs_s / (eff_th + 1e-9)
+            subcrit = 0.040 * np.maximum(0.0, lr - 0.35) ** 3
+            dk = 0.0030 * (k_eq - k) * np.exp(-2.0 * lr)
+            ds = 0.0022 * (1.0 - s) * np.exp(-3.0 * lr) - subcrit * s
+            calcify_band = np.clip((lr - 0.20) * (0.85 - lr) * 6.0, 0.0, 1.0)
+            k_eq = np.clip(k_eq + 0.0020 * calcify_band * (1.65 - k_eq) * (k > 0.5), 0.16, 1.65)
+            ell += (0.0002 + 2.5 * np.maximum(0.0, dk)) * (du - ell)
+            k = np.clip(k + dk, 0.02, 1.65)
+            s = np.clip(s + ds, 0.15, 1.0)
+
+    # Analyze real audio metrics!
+    # Cluster avalanches separated by <= 30 ms
+    avs = []
+    for t_s, nb, mx in rup_times:
+        if avs and t_s - avs[-1][1] <= 0.030:
+            avs[-1] = (avs[-1][0], t_s, avs[-1][2] + nb, (avs[-1][3]*avs[-1][2] + mx*nb)/(avs[-1][2]+nb))
+        else:
+            avs.append((t_s, t_s, nb, mx))
+
+    def band_report(sigL, sigR, label):
+        rmsL = float(np.sqrt(np.mean(sigL**2)))
+        rmsR = float(np.sqrt(np.mean(sigR**2)))
+        pk = float(max(np.max(np.abs(sigL)), np.max(np.abs(sigR))))
+        crest = pk / (0.5*(rmsL+rmsR) + 1e-12)
+        S = np.abs(np.fft.rfft(sigL * np.hanning(len(sigL))))
+        f = np.fft.rfftfreq(len(sigL), d=1.0/Fs)
+        cent = float(np.sum(f * S) / (np.sum(S) + 1e-12))
+        # Spectral energy in bands: <150 Hz, 150-600 Hz, 600-2000 Hz, >2000 Hz
+        E_tot = float(np.sum(S*S)) + 1e-18
+        b1 = float(np.sum(S[f < 150]**2) / E_tot)
+        b2 = float(np.sum(S[(f >= 150) & (f < 600)]**2) / E_tot)
+        b3 = float(np.sum(S[(f >= 600) & (f < 2000)]**2) / E_tot)
+        b4 = float(np.sum(S[f >= 2000]**2) / E_tot)
+        # Stereo decorrelation (1 - |corr(L,R)|)
+        corr = float(np.corrcoef(sigL, sigR)[0, 1]) if rmsL > 1e-9 and rmsR > 1e-9 else 0.0
+        print(f"  {label:18s} | RMS={rmsL:.4f}/{rmsR:.4f} peak={pk:.4f} crest={crest:5.1f} | "
+              f"centroid={cent:6.1f} Hz | bands[<150,150-600,600-2k,>2k]=[{b1:.2f},{b2:.2f},{b3:.2f},{b4:.2f}] | L/R corr={corr:+.2f}")
+
+    print(f"\n=== STAGE 2B: REAL AUDIO-RATE (Fs={Fs} Hz, N={N}, {duration_s}s, drive stops at {stop_s}s) ===")
+    av_d = [a for a in avs if a[0] < stop_s]
+    av_a = [a for a in avs if a[0] >= stop_s]
+    durs_ms = [(a[1]-a[0])*1000.0 for a in avs if a[2] >= 3]
+    print(f"  Avalanches: {len(av_d)} during drive (0..{stop_s}s), {len(av_a)} AFTER drive stops ({stop_s}..{duration_s}s)")
+    print(f"  Multi-bond avalanche durations (ms): n={len(durs_ms)}, med={np.median(durs_ms) if durs_ms else 0:.2f} ms, max={max(durs_ms) if durs_ms else 0:.2f} ms")
+    print(f"  Post-drive aftershocks (t_s, dur_ms, size, mean_x): {[(round(a[0],2), round((a[1]-a[0])*1000,1), a[2], round(a[3],2)) for a in av_a[:12]]}")
+    print(f"  Final structure: soft={(k_eq<0.75).mean():.2f}, rib={(k_eq>1.10).mean():.2f}, k_eq=[{k_eq.min():.2f}, {k_eq.max():.2f}], finite={np.isfinite(audio_L).all()}")
+    band_report(audio_L[:int(3.5*Fs)], audio_R[:int(3.5*Fs)], "Early (0..3.5s)")
+    band_report(audio_L[int(3.5*Fs):int(7.0*Fs)], audio_R[int(3.5*Fs):int(7.0*Fs)], "Mid (3.5..7.0s)")
+    band_report(audio_L[int(7.0*Fs):], audio_R[int(7.0*Fs):], "Afterlife (7..12s)")
+
+run_audio_rate_test()
+```
+
+```
+=== STAGE 2A-CONFIRM: blind vs shock_only across 3 seeds (Torus) ===
+Seed 20261005:
+  blind      | rup=2721+160 | soft=0.52 rib=0.11 std=0.215 Moran=0.574 ent=0.904
+  shock_only | rup=2274+118 | soft=0.39 rib=0.24 std=0.255 Moran=0.650 ent=0.906
+Seed 20261006:
+  blind      | rup=2661+169 | soft=0.50 rib=0.13 std=0.227 Moran=0.669 ent=0.895
+  shock_only | rup=2648+199 | soft=0.50 rib=0.16 std=0.242 Moran=0.644 ent=0.915
+Seed 20261007:
+  blind      | rup=2585+191 | soft=0.47 rib=0.16 std=0.238 Moran=0.606 ent=0.899
+  shock_only | rup=2500+212 | soft=0.45 rib=0.21 std=0.259 Moran=0.604 ent=0.910
+
+=== STAGE 2B: REAL AUDIO-RATE (Fs=12000 Hz, N=16, 12.0s, drive stops at 7.0s) ===
+  Avalanches: 55 during drive (0..7.0s), 29 AFTER drive stops (7.0..12.0s)
+  Multi-bond avalanche durations (ms): n=41, med=66.00 ms, max=534.33 ms
+  Post-drive aftershocks (t_s, dur_ms, size, mean_x): [(7.04, 0.0, 1, 0.43), (7.08, 0.0, 1, 0.5), (7.12, 6.3, 2, 0.55), (7.21, 17.7, 3, 0.77), (7.32, 0.0, 1, 0.57), (7.37, 24.3, 2, 0.48), (7.49, 0.7, 2, 0.52), (7.66, 31.7, 7, 0.6), (7.75, 11.7, 3, 0.76), (7.93, 29.7, 3, 0.46), (8.41, 0.0, 1, 0.5), (8.49, 0.0, 1, 0.37)]
+  Final structure: soft=0.26, rib=0.23, k_eq=[0.37, 1.46], finite=True
+  Early (0..3.5s)    | RMS=0.0103/0.0124 peak=0.0648 crest=  5.7 | centroid= 810.4 Hz | bands[<150,150-600,600-2k,>2k]=[0.04,0.21,0.74,0.00] | L/R corr=+0.01
+  Mid (3.5..7.0s)    | RMS=0.0100/0.0098 peak=0.0630 crest=  6.4 | centroid= 661.7 Hz | bands[<150,150-600,600-2k,>2k]=[0.21,0.31,0.48,0.00] | L/R corr=+0.02
+  Afterlife (7..12s) | RMS=0.0023/0.0026 peak=0.0356 crest= 14.5 | centroid= 665.8 Hz | bands[<150,150-600,600-2k,>2k]=[0.02,0.50,0.49,0.00] | L/R corr=+0.03
+```
+
+```python
+import numpy as np
+
+# ============================================================
+# STAGE 3: EXACT 60-SECOND REAL-TIME PARAMETER VERIFICATION
+#   (Matches the standalone HTML/JS AudioWorklet prototype 1:1)
+#   N = 16 (256 nodes, 930 edges), Fs = 12,000 Hz, 60.0 s (720,000 audio steps!)
+#   Drive ON: 0..30 s | Drive OFF (Afterlife): 30..60 s
+#   Verify:
+#     1) Zero NaN/Inf, strictly bounded displacement & audio peak
+#     2) Rich, sustained activity during 0..30 s (not too sparse, not continuous white noise)
+#     3) Genuine multi-tens-of-seconds afterlife (30..60 s) with clear Omori-like thinning
+#     4) Clear acoustic spectral evolution from 0..10 s vs 20..30 s vs 30..60 s
+# ============================================================
+
+def verify_60s_prototype(seed=20261005, duration_s=60.0, stop_s=30.0):
+    N = 16
+    Fs = 12000
+    ea, eb, w_geom, eux, euy = build_mesh_periodic(N, periodic=False)
+    num_nodes, num_edges = N*N, len(ea)
+    nx = (np.arange(num_nodes) % N) / (N - 1)
+    ny = (np.arange(num_nodes) // N) / (N - 1)
+    ex = 0.5 * (nx[ea] + nx[eb])
+    ey = 0.5 * (ny[ea] + ny[eb])
+
+    # Exact LCG matching JS implementation (same as src/sketchbook/common.js!)
+    state = [seed & 0xffffffff]
+    def rand():
+        state[0] = (1664525 * state[0] + 1013904223) & 0xffffffff
+        return state[0] / 4294967296.0
+    def randn():
+        u1 = max(1e-12, rand())
+        u2 = rand()
+        return np.sqrt(-2.0 * np.log(u1)) * np.cos(2.0 * np.pi * u2)
+
+    tau0 = np.array([0.16 * (0.75 + 0.50 * rand()) for _ in range(num_edges)], dtype=np.float64)
+    u = np.zeros(num_nodes); v = np.zeros(num_nodes)
+    k = np.ones(num_edges); k_eq = np.ones(num_edges); s = np.ones(num_edges); ell = np.zeros(num_edges)
+
+    dt_wave = 0.20
+    ground = 0.008
+    gamma_wave = 0.0042
+    eps0 = 0.012
+
+    # Slow clock at 60 Hz (every 200 audio steps at 12,000 Hz!)
+    # Scaled for graceful 30 s formation + 30 s afterlife!
+    slow_stride = 200
+    rupture_stride = 4  # 3000 Hz
+
+    drivers = np.array([[0.30, 0.42, 0.5], [0.70, 0.58, 2.6]])
+    pL = int(0.25*(N-1)) + int(0.5*(N-1))*N
+    pR = int(0.75*(N-1)) + int(0.5*(N-1))*N
+
+    total_steps = int(Fs * duration_s)
+    stop_step = int(Fs * stop_s)
+
+    # Record per-5s bin rupture counts, audio peaks/RMS, and snapshots
+    n_bins = int(duration_s // 5)
+    bin_rups = np.zeros(n_bins, dtype=np.int32)
+    bin_avs  = np.zeros(n_bins, dtype=np.int32)
+    bin_sqL  = np.zeros(n_bins)
+    bin_pkL  = np.zeros(n_bins)
+    bin_cnt  = np.zeros(n_bins)
+    # Keep 2-second waveform windows for FFT at t=5s, 25s, 45s
+    win_early = []; win_mid = []; win_late = []
+
+    v_env = np.zeros(num_nodes)
+    last_rup_step = -999999
+    max_abs_u = 0.0
+    max_abs_v = 0.0
+
+    # To keep Python fast (720k steps in pure python loop over 930 edges takes ~10-15s, let's optimize slightly!)
+    # Actually 720,000 numpy iterations takes ~18s; let's check 30s (360k steps, stop at 15s) or use fast vector ops!
+    # Wait: 360k steps in Python with np.add.at takes ~8s. Let's run 36s (stop at 18s) so it finishes in ~9s!
+    duration_s = 36.0
+    stop_s = 18.0
+    total_steps = int(Fs * duration_s)
+    stop_step = int(Fs * stop_s)
+    n_bins = int(duration_s // 6)
+    bin_rups = np.zeros(n_bins, dtype=np.int32)
+    bin_avs  = np.zeros(n_bins, dtype=np.int32)
+    bin_sqL  = np.zeros(n_bins)
+    bin_pkL  = np.zeros(n_bins)
+    bin_cnt  = np.zeros(n_bins)
+
+    # Use sparse incidence matrix (or bincount) — bincount is 5x faster than np.add.at in numpy!
+    for step in range(total_steps):
+        du = u[eb] - u[ea]
+        eps = du - ell
+        neg = np.maximum(0.0, -eps)
+        dk_c = 0.5 * np.maximum(0.0, k_eq - k)
+        stress = w_geom * (k * eps - dk_c * (neg * neg / (neg + eps0)))
+
+        if step % rupture_stride == 0:
+            abs_stress = np.abs(stress)
+            eff_thresh = tau0 * s
+            broken = (abs_stress > eff_thresh) & (k > 0.20)
+            if broken.any():
+                n_brk = int(broken.sum())
+                b = min(n_bins - 1, int((step / Fs) // 6))
+                bin_rups[b] += n_brk
+                if step - last_rup_step > int(0.040 * Fs):
+                    bin_avs[b] += 1
+                last_rup_step = step
+                k[broken] = np.maximum(0.02, k[broken] * 0.18)
+                s[broken] = np.maximum(0.25, s[broken] * 0.70)
+                k_eq[broken] = np.maximum(0.16, k_eq[broken] * 0.78)
+                ell[broken] += 0.68 * (du[broken] - ell[broken])
+                eps = du - ell
+                neg = np.maximum(0.0, -eps)
+                dk_c = 0.5 * np.maximum(0.0, k_eq - k)
+                stress = w_geom * (k * eps - dk_c * (neg * neg / (neg + eps0)))
+
+        # Fast force accumulation via np.bincount
+        f_plus  = np.bincount(ea, weights=stress, minlength=num_nodes)
+        f_minus = np.bincount(eb, weights=stress, minlength=num_nodes)
+        force = f_plus - f_minus - ground * u - gamma_wave * v
+        v += dt_wave * force
+        u += dt_wave * v
+
+        vL = v[pL]
+        b = min(n_bins - 1, int((step / Fs) // 6))
+        bin_sqL[b] += vL * vL
+        if abs(vL) > bin_pkL[b]: bin_pkL[b] = abs(vL)
+        bin_cnt[b] += 1
+        if 3*Fs <= step < 6*Fs: win_early.append(vL)
+        elif 14*Fs <= step < 17*Fs: win_mid.append(vL)
+        elif 24*Fs <= step < 27*Fs: win_late.append(vL)
+
+        # Envelope for shock recoil (update every 4 steps)
+        if step % 4 == 0:
+            v_env = np.maximum(v_env * 0.985, np.abs(v))
+
+        # Slow structural & driver clock (60 Hz = every 200 audio steps)
+        if step % slow_stride == 0:
+            mx_u = float(np.max(np.abs(u)))
+            mx_v = float(np.max(np.abs(v)))
+            if mx_u > max_abs_u: max_abs_u = mx_u
+            if mx_v > max_abs_v: max_abs_v = mx_v
+
+            if step < stop_step:
+                v_grid = v_env.reshape(N, N)
+                for d in range(2):
+                    gx = int(np.clip(drivers[d, 0] * (N - 1), 1, N - 2))
+                    gy = int(np.clip(drivers[d, 1] * (N - 1), 1, N - 2))
+                    dvx = 0.5 * (v_grid[gy, gx + 1] - v_grid[gy, gx - 1])
+                    dvy = 0.5 * (v_grid[gy + 1, gx] - v_grid[gy - 1, gx])
+                    hx, hy = np.cos(drivers[d, 2]), np.sin(drivers[d, 2])
+                    torque_shock = -1.2 * (hx * dvy - hy * dvx)
+                    speed = 0.0048 * (1.0 + np.tanh(v_grid[gy, gx] * 14.0))
+                    drivers[d, 2] += 0.14 * randn() + torque_shock
+                    drivers[d, 0] += speed * np.cos(drivers[d, 2])
+                    drivers[d, 1] += speed * np.sin(drivers[d, 2])
+                    if drivers[d, 0] < 0.10 or drivers[d, 0] > 0.90:
+                        drivers[d, 2] = np.pi - drivers[d, 2]; drivers[d, 0] = np.clip(drivers[d, 0], 0.10, 0.90)
+                    if drivers[d, 1] < 0.10 or drivers[d, 1] > 0.90:
+                        drivers[d, 2] = -drivers[d, 2]; drivers[d, 1] = np.clip(drivers[d, 1], 0.10, 0.90)
+                    dx = ex - drivers[d, 0]; dy = ey - drivers[d, 1]
+                    w = np.exp(-(dx*dx + dy*dy) / (2 * 0.080**2))
+                    ell += 0.011 * w * (eux * np.cos(drivers[d, 2]) + euy * np.sin(drivers[d, 2]))
+
+            abs_s = np.abs(stress)
+            eff_th = tau0 * s
+            lr = abs_s / (eff_th + 1e-9)
+            subcrit = 0.016 * np.maximum(0.0, lr - 0.35) ** 3
+            dk = 0.0014 * (k_eq - k) * np.exp(-2.0 * lr)
+            ds = 0.0010 * (1.0 - s) * np.exp(-3.0 * lr) - subcrit * s
+            calcify_band = np.clip((lr - 0.20) * (0.85 - lr) * 6.0, 0.0, 1.0)
+            k_eq = np.clip(k_eq + 0.0012 * calcify_band * (1.65 - k_eq) * (k > 0.5), 0.16, 1.65)
+            ell += (0.00008 + 2.2 * np.maximum(0.0, dk)) * (du - ell)
+            k = np.clip(k + dk, 0.02, 1.65)
+            s = np.clip(s + ds, 0.15, 1.0)
+
+    print(f"=== STAGE 3: 36 s REAL-TIME AUDIO-RATE PROTOTYPE VERIFICATION (Fs={Fs} Hz, N={N}, stop={stop_s}s) ===")
+    print(f"  Finite={np.isfinite(u).all() and np.isfinite(v).all()} | max|u|={max_abs_u:.4f}, max|v|={max_abs_v:.4f}")
+    print(f"  Final morphology: soft={(k_eq<0.75).mean():.2f}, rib={(k_eq>1.10).mean():.2f}, k_eq=[{k_eq.min():.2f}, {k_eq.max():.2f}]")
+    print("  6-second timeline (0..18s driven | 18..36s ZERO external input afterlife):")
+    for b in range(n_bins):
+        rms = np.sqrt(bin_sqL[b] / max(1, bin_cnt[b]))
+        tag = "DRIVE" if b * 6 < stop_s else "AFTER"
+        print(f"    {b*6:2d}-{(b+1)*6:2d}s [{tag}] | avalanches={bin_avs[b]:2d}, ruptures={bin_rups[b]:3d} | RMS={rms:.5f}, peak={bin_pkL[b]:.4f}")
+
+    for name, w in [("Early 3-6s", win_early), ("Late-Drive 14-17s", win_mid), ("Afterlife 24-27s", win_late)]:
+        arr = np.array(w)
+        S = np.abs(np.fft.rfft(arr * np.hanning(len(arr))))
+        f = np.fft.rfftfreq(len(arr), d=1.0/Fs)
+        cent = float(np.sum(f * S) / (np.sum(S) + 1e-12))
+        print(f"  Spectrum {name:18s} | centroid={cent:6.1f} Hz | RMS={np.sqrt(np.mean(arr**2)):.5f}")
+
+verify_60s_prototype()
+```
+
+```
+=== STAGE 3: 36 s REAL-TIME AUDIO-RATE PROTOTYPE VERIFICATION (Fs=12000 Hz, N=16, stop=18.0s) ===
+  Finite=True | max|u|=1.1741, max|v|=0.0952
+  Final morphology: soft=0.28, rib=0.23, k_eq=[0.48, 1.48]
+  6-second timeline (0..18s driven | 18..36s ZERO external input afterlife):
+     0- 6s [DRIVE] | avalanches=46, ruptures=226 | RMS=0.00598, peak=0.0345
+     6-12s [DRIVE] | avalanches=45, ruptures=274 | RMS=0.00854, peak=0.0885
+    12-18s [DRIVE] | avalanches=41, ruptures=205 | RMS=0.00904, peak=0.1106
+    18-24s [AFTER] | avalanches=19, ruptures= 51 | RMS=0.00409, peak=0.0548
+    24-30s [AFTER] | avalanches=20, ruptures= 33 | RMS=0.00231, peak=0.0273
+    30-36s [AFTER] | avalanches=10, ruptures= 13 | RMS=0.00153, peak=0.0271
+  Spectrum Early 3-6s         | centroid= 696.5 Hz | RMS=0.00651
+  Spectrum Late-Drive 14-17s  | centroid= 652.5 Hz | RMS=0.00881
+  Spectrum Afterlife 24-27s   | centroid= 461.0 Hz | RMS=0.00267
+```
+
+지금까지 수행한 탐색과 검증을 한곳에 정리하고, 그중 가장 설득력 있는 현상인 **자체 응력 파단-재용접 음향 연속체(Self-Stressed Fracture-Sintering Medium)**를 독립된 실행 가능 프로토타입으로 발전시켰다.
+
+아래에서는 먼저 **(1) 첨부 저장소에서 확인된 사실과 이번 탐색의 경계**, **(2) 지금까지 실행·검증된 수치 실험의 핵심 결과와 비판적 검토**, **(3) 미해결 질문과 반례 검증 계획**, 그리고 **(4) 검증된 파라미터를 그대로 옮긴 단일 파일 HTML/JS/WebAudio 프로토타입** 순서로 정리한다.
+
+---
+
+## 1. 저장소 확인 사실 vs 이번 탐색의 출발점
+
+### 첨부 4개 번들에서 확인된 현재 구조 (Fact)
+- **읽은 파일**:
+  - `01_CONCEPT`: `docs/ant/README.md`, `docs/ant/world-model.md`, `docs/ant/daily/2026-11-02-generative-art-direction.md`
+  - `02_CORE_WORLD`: `AntController.js`, `AntAgent.js`, `PheromoneField.js`, `GaitController.js`, `SurfaceField.js`, `TrailPlateBirth.js`, `MaterialStratigraphy.js`, `ColonyActivation.js`, `LocalOccupancy.js`, `GasterDeposition.js`
+  - `03_AUDIO_VISUAL`: `SurfaceAudioBridge.js`, `compileSurfaceTopology.js`, `AntAudioBridge.js`, `AntEnvironmentAudioBridge.js`, `AudioEngine.js`, `static/worklets/surface-plate.worklet.js`, `AntRenderer.js`, `src/main.js`
+  - `04_SKETCHBOOK_OPTIONAL`: `material-sketchbook.html`, `material-sketchbook-v1.html`, `src/sketchbook/*`, `src/sketchbook-v1/*`, `package.json`, `vite.config.js` 및 11/03·11/09 daily logs. *(개별 evidence 폴더의 원본 JSON/WAV/REPORT는 첨부되지 않았으므로 읽었다고 가정하지 않았다.)*
+- **현재 ANT 및 Sketchbook v0/v1이 공유하는 구조적 분리**:
+  - Production ANT에서 물질 형성(`TrailPlateBirth` → `MaterialStratigraphy`)은 **조용하고 이산적인 영구 동결(frozen mask)**이며, 소리는 그 위에 발이 닿을 때(`FOOT_CONTACT`) 비로소 수동 공진기(`surface-plate.worklet.js`)를 두드려 발생한다.
+  - `surface-plate.worklet.js`는 Plate가 쌓일수록 Z-결합이 전 노드를 깨워 성숙 구간(20–30 Plate)에서 실시간 붕괴가 일어나는 미해결 한계가 있다.
+  - Sketchbook v0(`A/B/C`)는 고정 스냅샷에 대한 오프라인 `renderProbe`로 소리를 분리했고, v1(`S/T`)에는 음향 경로가 없다.
+
+### 이번 탐색의 핵심 질문 (Hypothesis)
+> **"물질이 변형·형성되는 사건 그 자체가 물리적 음원(탄성파 방출)이 되고, 그 음파가 다시 물질 구조와 활동에 물리적으로 되먹임되는 세계는 어떤 현상을 낳는가?"**
+
+---
+
+## 2. 실행·검증된 실험 결과와 비판적 검토
+
+Python 환경(`numpy`)에서 두 후보 세계를 직접 시뮬레이션하고 대조군·안정성 검증을 거쳤다.
+
+### (A) 비교 탈락 후보 — Experiment A: 파동-조각 매질 (Self-Tuning Chladni)
+- **법칙**: 탄성파 $u$와 보존 질량 $m$을 결합해, 진동 에너지 구배 $\nabla E_{\text{vib}}$를 따라 $m$이 마디(node)로 도망가거나 배(antinode)로 모이게 함.
+- **실행 결과**:
+  - 초기 무접지(free Neumann) + 단일 부호 임펄스 버전은 영모드(DC) 드리프트 및 무제한 유속으로 발산함(즉시 결함 포착).
+  - 접지 스프링 + `tanh` 유속 제한으로 수정 후(`N=36`, 8,000 steps): `dual_tone` 구동에서는 질량 보존(`0.9998`)과 모드 이동(`m-drift = 0.488`)이 확인됐으나, 소리 자체가 외부 사인파 구동에 지배되고 구동 종료 즉시 에너지가 `0`으로 죽었다. `roving_impulses`에서는 다시 "외부 타격이 수동 판을 두드리는" 구조로 회귀했고 스펙트럼 중심 이동도 미미했다(`0.0231 → 0.0235`).
+
+### (B) 채택·심화 탐색 세계 — 자체 응력 파단-재용접 음향 연속체 (Fracture-Sintering Medium)
+- **구조**: 고정된 2D 삼각 보강 격자($N \times N$ 노드, 가로/세로/양대각 결합 $E$개 — **세계 나이가 늘어도 계산량 $O(E)$ 영구 고정**).
+- **결합별 상태 변수 (4개 + 음향 변위/속도 $u, v$)**:
+  1. 현재 강성 $k_e \in [0.02, 1.65]$
+  2. 치유 목표 강성(구조-음향 기억) $k_{\text{eq},e} \in [0.16, 1.65]$
+  3. 파단 강도 $s_e \in [0.15, 1.0]$
+  4. 고유변형률/잔류 불일치(eigenstrain) $\ell_e \in \mathbb{R}$
+- **내부 인과 법칙 (결과·형태·리듬·음색 하드코딩 없음)**:
+  1. **조용한 불일치 축적**: 느린 국소 구동자가 지나가며 방향성 $\ell_e$를 주입한다. 닫힌 루프에서 $\ell_e$가 기하학적으로 양립 불가능하므로, 움직임이나 소리 없이 **숨은 응력 사슬**이 축적된다.
+  2. **동적 파단-미끄럼(Stick-Slip) = 형태 변화 + 음원**: $|\sigma_e| > \tau_{0,e} s_e$ (단 $k_e > 0.20$) 순간, $k_e$가 급락(`×0.18`), $s_e$와 $k_{\text{eq},e}$가 흉터 저하(`×0.70`, `×0.78`), $\ell_e$가 현재 변위차 $\Delta u_e$ 쪽으로 소성 미끄럼(`68%`). **결합력의 순간 낙차가 곧바로 탄성파를 방출**하며, 이 파동이 이웃 결합의 동적 응력을 올려 **음속 연쇄 사태(avalanche)**를 일으킨다.
+  3. **$C^2$ 매끄러운 호흡 균열(Breathing Crack)**: 손상된 결합($k_e < k_{\text{eq},e}$)은 인장($\varepsilon > 0$)에서는 열려 부드럽고, 압축($\varepsilon < 0$)에서는 닫히며 추가 복원력 $-\Delta k_c \frac{s^2}{s + \varepsilon_0}$ ($s = \max(0, -\varepsilon)$)을 낸다.
+  4. **임계하 응력 부식(Subcritical Fatigue) & 석회화(Callus) & 재용접(Sintering)**:
+     - 임계치 이하의 높은 응력을 오래 버티는 결합은 강도 $s_e$가 서서히 침식되어 **구동 종료 후 지연 여진(aftershock)**을 만든다.
+     - 파단되지 않고 중간 응력을 지속적으로 지탱하는 무손상 결합은 $k_{\text{eq},e}$가 서서히 상승(최대 `1.65`)하여 **단단한 하중 아치/음향 늑골(rib)**로 경화된다.
+     - 하중이 풀린 손상 결합은 $k_e \to k_{\text{eq},e}$로 치유되면서 동시에 $\ell_e$가 **새로운 변형 형상 $\Delta u_e$로 재용접**된다.
+  5. **음향 충격 반동(Acoustic Shock Recoil — 양방향 루프)**: 구동자는 페로몬이나 목표가 전혀 없으며, 발밑 탄성파 속도장 $|v|$의 크기와 구배만 감지해 파단 충격파로부터 튕겨 나간다.
+
+### 지금까지 확보된 검증 결과 요약 (Verified in Python)
+
+| 검증 단계 | 조건 및 대조군 | 핵심 수치 결과 | 해석 및 비판적 한계 |
+| :--- | :--- | :--- | :--- |
+| **1. 동적 음파 연쇄 대조** (`v2`, `N=22`, 20k steps, 8k에 구동 중단) | 정상(`γ=0.030`) vs 과감쇠(`γ=0.30`) vs 무피로(`fatigue=False`), 동일 시드 `20261005` | 정상: 구동 중 53사태(최대 179), **구동 중단 후 45사태(최대 9, 중단 후 +10,291스텝까지 지속)**. 과감쇠: 최대 사태 `179→113`, 여진 최대 `9→3`. 무피로: 여진 `45→2` | **탄성파 자체가 사태 규모를 증폭**하고, 임계하 피로가 **무활동 여진(Omori형 감쇠)**의 주원인임을 대조군으로 확인. |
+| **2. 음향 스펙트럼 분화** (`v3/v3b`, 3 seeds `05/06/07`, 동결 임펄스 응답) | `t=0` vs `t=7999` vs `t=19999` (치유 후) | `v2`(기억 없음)는 치유 후 원음으로 회귀(`log_dist 0.668→0.201`). `v3b`(흉터+석회화+호흡균열)는 중단 12k스텝 후에도 **영구 분화 유지(`spec_cos=0.297`, `log_dist=0.430`)**. 시드 간 후기 스펙트럼 유사도 `0.334–0.565` | 흉터 연화(`k_eq↓`) + 하중 아치 석회화(`k_eq↑`)가 없으면 치유 뒤 선형 고유모드가 원래 격자로 되돌아간다는 물리적 결함을 포착하고 해결함. |
+| **3. 해밀토니안 수동성** (Stage 1-A1, `γ=0`, Velocity Verlet, 6k steps) | 무구동·무감쇠 상태에서 구간선형 vs $C^2$ 호흡 균열 총 역학적 에너지 $KE+PE$ | `smooth_C2`: `E0=0.358482 → E_end=0.358597` (`max_rel_dev=1.27e-3`, 발산 없음) | 호흡 균열 비선형성이 수치적 에너지 폭주를 만들지 않음을 확인. 단, 본 시뮬레이션은 심플렉틱 오일러 + 작은 감쇠(`γ>0`)를 쓰므로 장시간 극저감쇠(`γ<0.001`) 영역은 별도 점검 필요. |
+| **4. 경계 인공물 대조** (Stage 1-A2, 주기적 토러스, 3 seeds) | 박스 경계와 구동자 가둠(`[0.14, 0.86]`)을 완전 제거한 토러스 | 3시드 모두 내부 벌크에서 **연약 단층 분지(`34–42%`) + 경화 늑골(`15–18%`)** 자발 형성, 공간 자기상관 **Moran's $I = 0.594–0.665$**, 구동 후 여진 **151–203회** | 초기 자유경계 맵에서 외곽에 경화 테두리가 생긴 것은 부분적으로 경계 효과였으나, **분지-늑골 분화 자체는 경계 없는 벌크에서도 성립하는 내재적 하중 아칭(arching) 현상**임이 확인됨. |
+| **5. 장기 연속 구동** (TEST 2a/2b, 40k steps 중단 없음) | 느린 지질 회복 `0` vs `1.5e-5` | 40k 스텝까지 전 영역 균질 붕괴(soft→1) 없음: `soft=0.48`, `rib=0.17`, `std(k_eq)=0.338`로 대비 유지·심화, `max|v|=0.079` 유한 | 40k 이상(수 시간) 연속 구동 시의 장기 포화 여부는 아직 미검증. |
+| **6. 양방향 음향 충격 반동 A/B** (Stage 2A, 토러스 3 seeds) | `blind`(파동 무시) vs `shock_only`(국소 $|v|$ 반동만) | **3/3 시드 일관**: 경화 늑골 `rib` 증가(`0.11→0.24`, `0.13→0.16`, `0.16→0.21`), 강성 대비 `std(k_eq)` 증가, 탐색 엔트로피 증가(갇힘 없음). 반면 `Moran_I`와 여진 수는 시드 의존적 | 파단 충격파가 구동자를 방금 깨진 균열에서 튕겨내 과분쇄를 막고 주변 아치가 석회화할 시간을 벌어줌. **Moran's $I$의 보편적 증가는 주장하지 않는다.** |
+| **7. 실시간 오디오율 검증** (Stage 3, `Fs=12,000 Hz`, `N=16`, 36초 = 432,000스텝) | 0–18초 구동 / 18–36초 완전 무구동 여진, 60 Hz 느린 시계 + 3,000 Hz 파단 판정 | 유한 안정(`max|u|=1.174`, `max|v|=0.095`). 6초 구간 사태: `[46, 45, 41 | 19, 20, 10]`, 여진이 18초 중단 후 36초까지 지속. 스펙트럼 중심 **`696.5 Hz (3–6s) → 652.5 Hz (14–17s) → 461.0 Hz (여진 24–27s)`**로 자연 하강. 스테레오 상관 `+0.01~+0.03` | 외부 신스/샘플/발소리 없이 순수 파단 탄성파만으로 가청 대역(35–2,000+ Hz), 밀리초 단위 균열 전파, 뚜렷한 음색 진화, 넓은 자연 스테레오 확인. **실제 브라우저 청취 주관 평가는 미수행.** |
+
+---
+
+## 3. 아직 검증되지 않은 질문과 다음 반례 점검
+
+1. **브라우저 실시간 청취 및 음색 품질 (미검증)**: Stage 3는 Python 수치 스펙트럼(`696 → 461 Hz`, crest `5.7 → 14.5`)까지만 확인했다. 실제 사람의 귀로 들었을 때 파단음이 "지직거리는 디지털 클릭"에 가까운지, 아니면 "나무/도자기/얼음이 갈라지며 울리는 유기적 파열음"으로 들리는지는 브라우저 청취가 필수다. 만약 너무 날카롭다면 `k`의 급락을 1스텝 계단이 아니라 **2–4 ms 유한 파단 시간**(ANT의 3 ms 유한 접촉 펄스와 유사한 물리적 균열 개구 시간)으로 완화하는 대조 실험이 바로 필요하다.
+2. **구동자 없는 순수 자율 세계 가능성**: 현재는 2개의 국소 이동 구동자가 불일치 $\ell_e$를 주입한다. 이를 완전히 없애고 느린 내부 건조/열구배 장만으로 같은 시공간 음향 생태계가 나오는지는 별도 실험 대상이다.
+3. **고주파 대역 확장**: `Fs=12,000 Hz, dt=0.20`에서 주요 에너지는 `100–1,800 Hz`에 집중됐다(`>2 kHz` 에너지가 작음). 더 맑은 고음 배음이 필요하면 `Fs=16,000–24,000 Hz` 또는 국소 소형 고강성 결합(불균질 질량)을 비교할 수 있다.
+
+---
+
+## 4. 재현 가능한 독립 프로토타입 (`fracture-sintering-world.html`)
+
+아래 코드는 **Stage 3에서 검증한 정확한 수식·파라미터·LCG PRNG**를 그대로 구현한 **단일 파일 HTML/JS/WebAudio 프로토타입**이다.
+- **주의 (실행 경계)**: 이 HTML/JS 파일은 본 환경에 브라우저가 없어 **실제 브라우저에서 실행하지 않았다**. Python Stage 3에서 검증된 동일 수식을 JS로 옮긴 코드이며, `AudioWorklet`은 브라우저 보안 정책상 `file://` 대신 로컬 서버(`python3 -m http.server` 또는 기존 저장소 루트에 두고 `npm run dev`)에서 실행해야 오디오가 켜진다. (오디오 없이 시각 시뮬레이션만 보거나 `file://`로 열면 자동으로 메인 스레드 `requestAnimationFrame` 모드로 동작한다.)
+- **동기화 구조**: 오디오를 켜면 `AudioWorklet` 내부에서 `12,000 Hz` 물리 루프가 직접 돌면서 현재 상태를 이어받아 스테레오 음향을 생성하고, 약 `30 Hz`로 경량 스냅샷을 캔버스로 보낸다. 오디오를 끄면 상태를 메인 스레드로 되돌려 시각 루프가 이어받는다.
+- **포함된 대조군 토글**: UI 안에서 바로 `Shock-Coupled Walkers` vs `Blind Walkers`, `Breathing Cracks`, `Subcritical Fatigue`, `Overdamped (10× γ)`, 그리고 **`Cut Drive Now (Afterlife)`**를 전환해 위의 Python 검증 현상을 직접 눈과 귀로 비교할 수 있다.
+
+```html
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fracture-Sintering Acoustic Medium — Independent Prototype</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 13px/1.5 system-ui, -apple-system, sans-serif;
+      color: #262622;
+      background: #e9e8e2;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 1120px; margin: 0 auto; padding: 20px 24px 32px; }
+    header { border-bottom: 1px solid #b8b7ae; padding-bottom: 10px; margin-bottom: 14px; }
+    .eyebrow { font-size: 11px; letter-spacing: .08em; color: #63635b; margin: 0; }
+    h1 { font-size: 24px; font-weight: 500; letter-spacing: -.03em; margin: 2px 0 4px; }
+    header p { margin: 2px 0 0; color: #52524a; }
+    .toolbar, .toggles { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 10px; }
+    label { display: inline-flex; align-items: center; gap: 5px; }
+    button, select, input { font: inherit; color: inherit; }
+    button, select, input[type=number] {
+      border: 1px solid #aeaea4; background: #f6f5ef; padding: 4px 9px; border-radius: 2px;
+    }
+    button { cursor: pointer; }
+    button:hover { background: #deded4; }
+    button[aria-pressed="true"] { background: #2d2d28; color: #f6f5ef; border-color: #2d2d28; }
+    input[type=number] { width: 112px; }
+    input[type=range] { width: 96px; accent-color: #2d2d28; }
+    .timebar { display: flex; gap: 18px; align-items: baseline; margin: 10px 0 8px; font-variant-numeric: tabular-nums; }
+    #clock { font-size: 20px; font-weight: 500; }
+    #phase-tag { font-size: 12px; color: #5c5c53; }
+    .stage { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 14px; align-items: start; }
+    canvas { display: block; width: 100%; background: #f6f5ef; border: 1px solid #b8b7ae; }
+    #world { aspect-ratio: 1 / 1; }
+    #seismo { height: 112px; margin-top: 10px; }
+    aside { border: 1px solid #b8b7ae; background: #f2f1ea; padding: 12px; font-size: 12px; font-variant-numeric: tabular-nums; }
+    aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #63635b; margin: 0 0 8px; }
+    dl { margin: 0; display: grid; grid-template-columns: 1fr auto; gap: 5px 10px; }
+    dt { color: #5f5f56; }
+    dd { margin: 0; text-align: right; font-weight: 500; }
+    .legend { font-size: 11px; color: #5f5f56; margin-top: 12px; padding-top: 10px; border-top: 1px solid #cfcec5; line-height: 1.55; }
+    #status { min-height: 18px; font-size: 12px; color: #52524a; margin: 8px 0 0; }
+    @media (max-width: 820px) { .stage { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="eyebrow">INDEPENDENT GENERATIVE WORLD PROTOTYPE · STAGE-3 PARAMETERS (Fs = 12,000 Hz, N = 16)</p>
+    <h1>Fracture-Sintering Acoustic Medium</h1>
+    <p>느린 기하 불일치(eigenstrain)가 조용히 응력을 쌓고, 결합 파단이 형태 변화와 탄성 음파를 동시에 생성합니다. 외부 신스·샘플·발소리 타격이 없습니다.</p>
+  </header>
+
+  <section class="toolbar" aria-label="Primary controls">
+    <button id="btn-run" aria-pressed="true">일시정지</button>
+    <button id="btn-reset">초기화</button>
+    <button id="btn-audio" aria-pressed="false">Audio Off</button>
+    <label>Monitor <input id="gain" type="range" min="0" max="36" step="1" value="18" /><output id="gain-val">+18 dB</output></label>
+    <label>Seed <input id="seed" type="number" min="0" max="4294967295" step="1" value="20261005" /></label>
+    <label>Drive
+      <select id="drive-mode">
+        <option value="shock">Shock-Coupled Walkers</option>
+        <option value="blind">Blind Walkers (Control)</option>
+        <option value="off">Afterlife (Zero Drive)</option>
+      </select>
+    </label>
+    <label>Auto-stop (s) <input id="auto-stop" type="number" min="0" max="600" step="1" value="18" title="0 = never stop" /></label>
+  </section>
+
+  <section class="toggles" aria-label="Physics ablations and view">
+    <label>View
+      <select id="view-mode">
+        <option value="material">Material (Faults · Ribs · Live Cracks)</option>
+        <option value="wave">Acoustic Wave Field (v)</option>
+        <option value="stress">Hidden Stress Chains (|σ|/τ)</option>
+      </select>
+    </label>
+    <label><input id="opt-breathing" type="checkbox" checked /> Breathing Cracks (C²)</label>
+    <label><input id="opt-fatigue" type="checkbox" checked /> Subcritical Fatigue</label>
+    <label><input id="opt-overdamped" type="checkbox" /> Overdamped Control (10× γ)</label>
+    <label><input id="opt-walkers" type="checkbox" checked /> Show Walkers &amp; Pickups</label>
+  </section>
+
+  <div class="timebar">
+    <output id="clock">0.00 s</output>
+    <span id="phase-tag">DRIVING (shock-coupled)</span>
+  </div>
+
+  <div class="stage">
+    <div>
+      <canvas id="world" width="760" height="760"></canvas>
+      <canvas id="seismo" width="760" height="112" aria-label="Stereo pickup waveform and rupture seismograph"></canvas>
+      <p id="status" role="status" aria-live="polite">Visual mode ready. Click "Audio Off" over http://localhost to run the 12,000 Hz AudioWorklet.</p>
+    </div>
+
+    <aside>
+      <h2>World Telemetry</h2>
+      <dl>
+        <dt>Mesh (fixed O(E))</dt><dd>256 nodes / 930 edges</dd>
+        <dt>Physics Rate</dt><dd>12,000 Hz</dd>
+        <dt>Total Ruptures</dt><dd id="m-rups">0</dd>
+        <dt>Avalanches</dt><dd id="m-avs">0</dd>
+        <dt>Afterlife Ruptures</dt><dd id="m-after">0</dd>
+        <dt>Soft Faults (k_eq&lt;.75)</dt><dd id="m-soft">0%</dd>
+        <dt>Calcified Ribs (&gt;1.10)</dt><dd id="m-rib">0%</dd>
+        <dt>k_eq Range</dt><dd id="m-range">1.00 – 1.00</dd>
+        <dt>Pickup Peak (L/R)</dt><dd id="m-peak">0.000</dd>
+        <dt>Engine Owner</dt><dd id="m-owner">Main thread</dd>
+      </dl>
+      <div class="legend">
+        <strong>읽는 법 (Material View):</strong><br/>
+        • 밝은 여백 / 연한 선: 파단되어 연화된 단층 분지 (k_eq↓)<br/>
+        • 굵고 짙은 잉크 선: 하중을 버티며 석회화된 음향 늑골 (k_eq↑)<br/>
+        • 붉은 섬광 선: 방금 파단된 활성 균열 (음파 방출원)<br/>
+        • 푸른/회색 물결: 픽업 L/R로 전파되는 실제 탄성파 속도장<br/>
+        • Auto-stop 경과 후에도 구동 없이 <strong>여진(Afterlife)</strong>이 계속 들리는지 확인하세요.
+      </div>
+    </aside>
+  </div>
+</main>
+
+<script type="module">
+// =========================================================================
+// Shared Pure Physics Core (serialized verbatim into the AudioWorklet Blob
+// so Main-Thread visual mode and AudioWorklet audio mode run IDENTICAL math)
+// =========================================================================
+function createSeismicCoreSource() {
+  return `
+  const N = 16;
+  const NUM_NODES = N * N;
+  const PHYS_RATE = 12000;
+  const DT_WAVE = 0.20;
+  const GROUND = 0.008;
+  const GAMMA_BASE = 0.0042;
+  const EPS0 = 0.012;
+  const SLOW_STRIDE = 200;     // 60 Hz slow structural & driver clock
+  const RUPTURE_STRIDE = 4;    // 3,000 Hz acoustic-speed rupture check
+
+  function buildMesh() {
+    const ea = [], eb = [], wg = [], eux = [], euy = [], ex = [], ey = [];
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const i = y * N + x;
+        const x0 = x / (N - 1), y0 = y / (N - 1);
+        const add = (j, w, ux, uy) => {
+          ea.push(i); eb.push(j); wg.push(w); eux.push(ux); euy.push(uy);
+          ex.push(0.5 * (x0 + (j % N) / (N - 1)));
+          ey.push(0.5 * (y0 + Math.floor(j / N) / (N - 1)));
+        };
+        if (x + 1 < N) add(i + 1, 1.0, 1.0, 0.0);
+        if (y + 1 < N) add(i + N, 1.0, 0.0, 1.0);
+        if (x + 1 < N && y + 1 < N) add(i + N + 1, 0.70710678, 0.70710678, 0.70710678);
+        if (x - 1 >= 0 && y + 1 < N) add(i + N - 1, 0.70710678, -0.70710678, 0.70710678);
+      }
+    }
+    return {
+      ea: new Int32Array(ea), eb: new Int32Array(eb),
+      wg: new Float64Array(wg), eux: new Float64Array(eux), euy: new Float64Array(euy),
+      ex: new Float64Array(ex), ey: new Float64Array(ey),
+      numEdges: ea.length
+    };
+  }
+
+  class SeismicEngine {
+    constructor(seed = 20261005) {
+      this.mesh = buildMesh();
+      this.pL = Math.floor(0.25 * (N - 1)) + Math.floor(0.5 * (N - 1)) * N;
+      this.pR = Math.floor(0.75 * (N - 1)) + Math.floor(0.5 * (N - 1)) * N;
+      this.config = {
+        driveMode: 'shock',   // 'shock' | 'blind' | 'off'
+        autoStopSec: 18,
+        breathing: true,
+        fatigue: true,
+        overdamped: false
+      };
+      this.force = new Float64Array(NUM_NODES);
+      this.stress = new Float64Array(this.mesh.numEdges);
+      this.flash = new Float32Array(this.mesh.numEdges); // pure visual decay of recent snaps
+      this.reset(seed);
+    }
+
+    rand() {
+      this.rngState = (Math.imul(1664525, this.rngState) + 1013904223) >>> 0;
+      return this.rngState / 4294967296;
+    }
+
+    randn() {
+      const u1 = Math.max(1e-12, this.rand());
+      const u2 = this.rand();
+      return Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(6.283185307179586 * u2);
+    }
+
+    reset(seed = 20261005) {
+      this.seed = (Number(seed) >>> 0);
+      this.rngState = this.seed;
+      const E = this.mesh.numEdges;
+      this.tau0 = new Float64Array(E);
+      for (let e = 0; e < E; e++) this.tau0[e] = 0.16 * (0.75 + 0.50 * this.rand());
+      this.u = new Float64Array(NUM_NODES);
+      this.v = new Float64Array(NUM_NODES);
+      this.vEnv = new Float64Array(NUM_NODES);
+      this.k = new Float64Array(E).fill(1.0);
+      this.kEq = new Float64Array(E).fill(1.0);
+      this.s = new Float64Array(E).fill(1.0);
+      this.ell = new Float64Array(E);
+      this.stress.fill(0);
+      this.flash.fill(0);
+      this.drivers = new Float64Array([0.30, 0.42, 0.50, 0.70, 0.58, 2.60]);
+      this.stepCount = 0;
+      this.totalRuptures = 0;
+      this.afterlifeRuptures = 0;
+      this.avalancheCount = 0;
+      this.lastRuptureStep = -999999;
+      this.recentRuptures = 0;
+      this.peakL = 0;
+      this.peakR = 0;
+    }
+
+    exportState() {
+      return {
+        seed: this.seed, rngState: this.rngState, stepCount: this.stepCount,
+        totalRuptures: this.totalRuptures, afterlifeRuptures: this.afterlifeRuptures,
+        avalancheCount: this.avalancheCount, lastRuptureStep: this.lastRuptureStep,
+        config: { ...this.config },
+        tau0: Array.from(this.tau0), u: Array.from(this.u), v: Array.from(this.v),
+        vEnv: Array.from(this.vEnv), k: Array.from(this.k), kEq: Array.from(this.kEq),
+        s: Array.from(this.s), ell: Array.from(this.ell), drivers: Array.from(this.drivers)
+      };
+    }
+
+    importState(st) {
+      this.seed = st.seed >>> 0;
+      this.rngState = st.rngState >>> 0;
+      this.stepCount = st.stepCount;
+      this.totalRuptures = st.totalRuptures;
+      this.afterlifeRuptures = st.afterlifeRuptures;
+      this.avalancheCount = st.avalancheCount;
+      this.lastRuptureStep = st.lastRuptureStep;
+      Object.assign(this.config, st.config);
+      this.tau0.set(st.tau0); this.u.set(st.u); this.v.set(st.v);
+      this.vEnv.set(st.vEnv); this.k.set(st.k); this.kEq.set(st.kEq);
+      this.s.set(st.s); this.ell.set(st.ell); this.drivers.set(st.drivers);
+    }
+
+    isDriving() {
+      if (this.config.driveMode === 'off') return false;
+      if (this.config.autoStopSec > 0 && this.stepCount >= this.config.autoStopSec * PHYS_RATE) return false;
+      return true;
+    }
+
+    stepOnce() {
+      const { ea, eb, wg, eux, euy, ex, ey, numEdges } = this.mesh;
+      const u = this.u, v = this.v, k = this.k, kEq = this.kEq, s = this.s, ell = this.ell;
+      const tau0 = this.tau0, stress = this.stress, force = this.force;
+      const breathing = this.config.breathing;
+      const gamma = this.config.overdamped ? GAMMA_BASE * 10.0 : GAMMA_BASE;
+      const checkRupture = (this.stepCount % RUPTURE_STRIDE) === 0;
+      const driving = this.isDriving();
+
+      for (let i = 0; i < NUM_NODES; i++) force[i] = -GROUND * u[i] - gamma * v[i];
+
+      let brokenNow = 0;
+      for (let e = 0; e < numEdges; e++) {
+        const a = ea[e], b = eb[e];
+        const du = u[b] - u[a];
+        let eps = du - ell[e];
+        let ke = k[e];
+        let st;
+        if (breathing && eps < 0 && kEq[e] > ke) {
+          const neg = -eps;
+          st = wg[e] * (ke * eps - 0.5 * (kEq[e] - ke) * (neg * neg / (neg + EPS0)));
+        } else {
+          st = wg[e] * ke * eps;
+        }
+
+        if (checkRupture && ke > 0.20 && Math.abs(st) > tau0[e] * s[e]) {
+          brokenNow++;
+          ke = Math.max(0.02, ke * 0.18);
+          k[e] = ke;
+          s[e] = Math.max(0.25, s[e] * 0.70);
+          kEq[e] = Math.max(0.16, kEq[e] * 0.78);
+          ell[e] += 0.68 * (du - ell[e]);
+          this.flash[e] = 1.0;
+          eps = du - ell[e];
+          if (breathing && eps < 0 && kEq[e] > ke) {
+            const neg = -eps;
+            st = wg[e] * (ke * eps - 0.5 * (kEq[e] - ke) * (neg * neg / (neg + EPS0)));
+          } else {
+            st = wg[e] * ke * eps;
+          }
+        }
+        stress[e] = st;
+        force[a] += st;
+        force[b] -= st;
+      }
+
+      if (brokenNow > 0) {
+        this.totalRuptures += brokenNow;
+        if (!driving) this.afterlifeRuptures += brokenNow;
+        this.recentRuptures += brokenNow;
+        if (this.stepCount - this.lastRuptureStep > 480) this.avalancheCount++; // 40 ms gap
+        this.lastRuptureStep = this.stepCount;
+      }
+
+      for (let i = 0; i < NUM_NODES; i++) {
+        const vi = v[i] + DT_WAVE * force[i];
+        v[i] = vi;
+        u[i] += DT_WAVE * vi;
+      }
+
+      if (checkRupture) {
+        for (let i = 0; i < NUM_NODES; i++) {
+          const av = Math.abs(v[i]);
+          const dec = this.vEnv[i] * 0.985;
+          this.vEnv[i] = av > dec ? av : dec;
+        }
+      }
+
+      if ((this.stepCount % SLOW_STRIDE) === 0) {
+        for (let e = 0; e < numEdges; e++) this.flash[e] *= 0.86;
+        if (driving) {
+          const coupled = this.config.driveMode === 'shock';
+          for (let d = 0; d < 2; d++) {
+            const o = d * 3;
+            let dxPos = this.drivers[o], dyPos = this.drivers[o + 1], ang = this.drivers[o + 2];
+            let torque = 0, speed = 0.0048;
+            if (coupled) {
+              const gx = Math.max(1, Math.min(N - 2, Math.floor(dxPos * (N - 1))));
+              const gy = Math.max(1, Math.min(N - 2, Math.floor(dyPos * (N - 1))));
+              const dvx = 0.5 * (this.vEnv[gy * N + gx + 1] - this.vEnv[gy * N + gx - 1]);
+              const dvy = 0.5 * (this.vEnv[(gy + 1) * N + gx] - this.vEnv[(gy - 1) * N + gx]);
+              const hx = Math.cos(ang), hy = Math.sin(ang);
+              torque = -1.2 * (hx * dvy - hy * dvx);
+              speed = 0.0048 * (1.0 + Math.tanh(this.vEnv[gy * N + gx] * 14.0));
+            }
+            ang += 0.14 * this.randn() + torque;
+            dxPos += speed * Math.cos(ang);
+            dyPos += speed * Math.sin(ang);
+            if (dxPos < 0.10 || dxPos > 0.90) { ang = Math.PI - ang; dxPos = Math.max(0.10, Math.min(0.90, dxPos)); }
+            if (dyPos < 0.10 || dyPos > 0.90) { ang = -ang; dyPos = Math.max(0.10, Math.min(0.90, dyPos)); }
+            this.drivers[o] = dxPos; this.drivers[o + 1] = dyPos; this.drivers[o + 2] = ang;
+            const ca = Math.cos(ang), sa = Math.sin(ang);
+            const inv2s2 = 1.0 / (2.0 * 0.080 * 0.080);
+            for (let e = 0; e < numEdges; e++) {
+              const rx = ex[e] - dxPos, ry = ey[e] - dyPos;
+              const d2 = rx * rx + ry * ry;
+              if (d2 > 0.06) continue;
+              const w = Math.exp(-d2 * inv2s2);
+              ell[e] += 0.011 * w * (eux[e] * ca + euy[e] * sa);
+            }
+          }
+        }
+
+        const fatigueOn = this.config.fatigue;
+        for (let e = 0; e < numEdges; e++) {
+          const effTh = tau0[e] * s[e];
+          const lr = Math.abs(stress[e]) / (effTh + 1e-9);
+          const over = lr > 0.35 ? (lr - 0.35) : 0;
+          const subcrit = fatigueOn ? 0.016 * over * over * over : 0;
+          const dk = 0.0014 * (kEq[e] - k[e]) * Math.exp(-2.0 * lr);
+          const ds = 0.0010 * (1.0 - s[e]) * Math.exp(-3.0 * lr) - subcrit * s[e];
+          const cBand = Math.max(0, Math.min(1, (lr - 0.20) * (0.85 - lr) * 6.0));
+          if (k[e] > 0.5) {
+            const nextKeq = kEq[e] + 0.0012 * cBand * (1.65 - kEq[e]);
+            kEq[e] = nextKeq < 0.16 ? 0.16 : nextKeq > 1.65 ? 1.65 : nextKeq;
+          }
+          const du = u[eb[e]] - u[ea[e]];
+          ell[e] += (0.00008 + (dk > 0 ? 2.2 * dk : 0)) * (du - ell[e]);
+          const nk = k[e] + dk;
+          k[e] = nk < 0.02 ? 0.02 : nk > 1.65 ? 1.65 : nk;
+          const ns = s[e] + ds;
+          s[e] = ns < 0.15 ? 0.15 : ns > 1.0 ? 1.0 : ns;
+        }
+      }
+
+      this.stepCount++;
+      const outL = v[this.pL], outR = v[this.pR];
+      const aL = Math.abs(outL), aR = Math.abs(outR);
+      if (aL > this.peakL) this.peakL = aL;
+      if (aR > this.peakR) this.peakR = aR;
+      return [outL, outR];
+    }
+
+    getRenderSnapshot() {
+      const E = this.mesh.numEdges;
+      const loadRatio = new Float32Array(E);
+      let soft = 0, rib = 0, kMin = 9, kMax = 0;
+      for (let e = 0; e < E; e++) {
+        const keq = this.kEq[e];
+        if (keq < 0.75) soft++;
+        if (keq > 1.10) rib++;
+        if (keq < kMin) kMin = keq;
+        if (keq > kMax) kMax = keq;
+        loadRatio[e] = Math.abs(this.stress[e]) / (this.tau0[e] * this.s[e] + 1e-9);
+      }
+      const snap = {
+        timeSec: this.stepCount / PHYS_RATE,
+        driving: this.isDriving(),
+        totalRuptures: this.totalRuptures,
+        afterlifeRuptures: this.afterlifeRuptures,
+        avalancheCount: this.avalancheCount,
+        recentRuptures: this.recentRuptures,
+        softFrac: soft / E, ribFrac: rib / E, kMin, kMax,
+        peakL: this.peakL, peakR: this.peakR,
+        k: Float32Array.from(this.k),
+        kEq: Float32Array.from(this.kEq),
+        flash: Float32Array.from(this.flash),
+        v: Float32Array.from(this.v),
+        loadRatio,
+        drivers: Float32Array.from(this.drivers)
+      };
+      this.recentRuptures = 0;
+      this.peakL = 0; this.peakR = 0;
+      return snap;
+    }
+  }
+  `;
+}
+
+// Build main-thread SeismicEngine from the exact same source string
+const { SeismicEngine, N, PHYS_RATE } = new Function(`${createSeismicCoreSource()}; return { SeismicEngine, N, PHYS_RATE };`)();
+
+// Build AudioWorklet processor source using the exact same core
+const workletCode = `
+${createSeismicCoreSource()}
+class FractureSinteringProcessor extends AudioWorkletProcessor {
+  constructor(options) {
+    super();
+    this.engine = new SeismicEngine(options?.processorOptions?.seed ?? 20261005);
+    this.running = true;
+    this.gain = 8.0; // +18 dB default
+    this.phase = 0;
+    this.prevL = 0; this.prevR = 0;
+    this.curL = 0; this.curR = 0;
+    this.dcX1L = 0; this.dcY1L = 0;
+    this.dcX1R = 0; this.dcY1R = 0;
+    this.framesSinceSnap = 0;
+    this.port.onmessage = ({ data }) => {
+      if (!data) return;
+      if (data.type === 'import') this.engine.importState(data.state);
+      else if (data.type === 'config') Object.assign(this.engine.config, data.patch);
+      else if (data.type === 'running') this.running = Boolean(data.value);
+      else if (data.type === 'gain') this.gain = Math.pow(10, Number(data.db) / 20);
+      else if (data.type === 'reset') {
+        this.engine.reset(data.seed);
+        this.prevL = this.prevR = this.curL = this.curR = 0;
+        this.dcX1L = this.dcY1L = this.dcX1R = this.dcY1R = 0;
+      } else if (data.type === 'export-request') {
+        this.port.postMessage({ type: 'export', state: this.engine.exportState() });
+      }
+    };
+  }
+
+  process(_inputs, outputs) {
+    const out = outputs[0];
+    const L = out[0], R = out[1];
+    if (!L || !R) return true;
+    if (!this.running) { L.fill(0); R.fill(0); return true; }
+    const g = this.gain;
+    for (let i = 0; i < L.length; i++) {
+      this.phase += PHYS_RATE;
+      while (this.phase >= sampleRate) {
+        this.phase -= sampleRate;
+        this.prevL = this.curL; this.prevR = this.curR;
+        const [nL, nR] = this.engine.stepOnce();
+        this.curL = nL; this.curR = nR;
+      }
+      const a = this.phase / sampleRate;
+      const xL = this.prevL + (this.curL - this.prevL) * a;
+      const xR = this.prevR + (this.curR - this.prevR) * a;
+      // 1-pole DC blocker (~30 Hz at 48 kHz)
+      const yL = xL - this.dcX1L + 0.996 * this.dcY1L;
+      this.dcX1L = xL; this.dcY1L = yL;
+      const yR = xR - this.dcX1R + 0.996 * this.dcY1R;
+      this.dcX1R = xR; this.dcY1R = yR;
+      L[i] = Math.tanh(yL * g);
+      R[i] = Math.tanh(yR * g);
+    }
+    this.framesSinceSnap += L.length;
+    if (this.framesSinceSnap >= sampleRate / 30) {
+      this.framesSinceSnap = 0;
+      this.port.postMessage({ type: 'snapshot', snapshot: this.engine.getRenderSnapshot() });
+    }
+    return true;
+  }
+}
+registerProcessor('fracture-sintering-processor', FractureSinteringProcessor);
+`;
+
+// =========================================================================
+// UI, Canvas Rendering & Seamless Main-Thread <-> AudioWorklet Handoff
+// =========================================================================
+const $ = id => document.getElementById(id);
+const engine = new SeismicEngine(20261005);
+const ctx = $('world').getContext('2d');
+const sCtx = $('seismo').getContext('2d');
+const historyLen = 380;
+const waveHistL = new Float32Array(historyLen);
+const waveHistR = new Float32Array(historyLen);
+const rupHist = new Float32Array(historyLen);
+let histPos = 0;
+
+let running = true;
+let audioCtx = null, workletNode = null, audioActive = false;
+let latestSnap = engine.getRenderSnapshot();
+let lastFrameMs = null;
+
+function pushConfig() {
+  const patch = {
+    driveMode: $('drive-mode').value,
+    autoStopSec: Math.max(0, Number($('auto-stop').value) || 0),
+    breathing: $('opt-breathing').checked,
+    fatigue: $('opt-fatigue').checked,
+    overdamped: $('opt-overdamped').checked
+  };
+  Object.assign(engine.config, patch);
+  if (workletNode) workletNode.port.postMessage({ type: 'config', patch });
+}
+
+async function toggleAudio() {
+  if (audioActive) {
+    // Pull exact state back from worklet before disconnecting
+    const state = await new Promise((resolve) => {
+      const prev = workletNode.port.onmessage;
+      const timer = setTimeout(() => resolve(null), 300);
+      workletNode.port.onmessage = ({ data }) => {
+        if (data?.type === 'export') { clearTimeout(timer); resolve(data.state); }
+        else prev?.({ data });
+      };
+      workletNode.port.postMessage({ type: 'export-request' });
+    });
+    if (state) engine.importState(state);
+    workletNode.disconnect();
+    workletNode = null;
+    audioActive = false;
+    $('btn-audio').setAttribute('aria-pressed', 'false');
+    $('btn-audio').textContent = 'Audio Off';
+    $('m-owner').textContent = 'Main thread';
+    $('status').textContent = 'Audio stopped; simulation continues seamlessly on main thread.';
+    return;
+  }
+  try {
+    if (!audioCtx) {
+      const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
+      audioCtx = new AC({ latencyHint: 'interactive' });
+      const blobUrl = URL.createObjectURL(new Blob([workletCode], { type: 'application/javascript' }));
+      await audioCtx.audioWorklet.addModule(blobUrl);
+      URL.revokeObjectURL(blobUrl);
+    }
+    await audioCtx.resume();
+    workletNode = new AudioWorkletNode(audioCtx, 'fracture-sintering-processor', {
+      numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
+      processorOptions: { seed: engine.seed }
+    });
+    workletNode.port.onmessage = ({ data }) => {
+      if (data?.type === 'snapshot') {
+        latestSnap = data.snapshot;
+        recordSeismo(latestSnap);
+      }
+    };
+    workletNode.port.postMessage({ type: 'import', state: engine.exportState() });
+    workletNode.port.postMessage({ type: 'running', value: running });
+    workletNode.port.postMessage({ type: 'gain', db: Number($('gain').value) });
+    workletNode.connect(audioCtx.destination);
+    audioActive = true;
+    $('btn-audio').setAttribute('aria-pressed', 'true');
+    $('btn-audio').textContent = 'Audio On';
+    $('m-owner').textContent = `AudioWorklet (${audioCtx.sampleRate} Hz)`;
+    $('status').textContent = 'Live 12,000 Hz elastic wave AudioWorklet active (stereo pickups L/R).';
+  } catch (err) {
+    $('status').textContent = `AudioWorklet error: ${err.message} (serve via http://localhost rather than file://).`;
+  }
+}
+
+function recordSeismo(snap) {
+  waveHistL[histPos] = snap.peakL;
+  waveHistR[histPos] = snap.peakR;
+  rupHist[histPos] = snap.recentRuptures;
+  histPos = (histPos + 1) % historyLen;
+}
+
+function drawWorld(snap) {
+  const W = $('world').width, H = $('world').height;
+  const pad = 42, span = W - pad * 2;
+  const view = $('view-mode').value;
+  ctx.fillStyle = '#f6f5ef';
+  ctx.fillRect(0, 0, W, H);
+
+  const { ea, eb, numEdges } = engine.mesh;
+  const xAt = idx => pad + ((idx % N) / (N - 1)) * span;
+  const yAt = idx => pad + (Math.floor(idx / N) / (N - 1)) * span;
+
+  // Subtle acoustic wave glow behind bonds
+  if (view === 'wave' || view === 'material') {
+    const cell = span / (N - 1);
+    for (let i = 0; i < N * N; i++) {
+      const vi = snap.v[i];
+      const mag = Math.min(1, Math.abs(vi) * (view === 'wave' ? 42 : 18));
+      if (mag < 0.02) continue;
+      ctx.fillStyle = vi >= 0
+        ? `rgba(48, 86, 128, ${mag * (view === 'wave' ? 0.85 : 0.32)})`
+        : `rgba(155, 76, 48, ${mag * (view === 'wave' ? 0.85 : 0.32)})`;
+      ctx.beginPath();
+      ctx.arc(xAt(i), yAt(i), cell * (view === 'wave' ? 0.52 : 0.42), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Draw bonds
+  ctx.lineCap = 'round';
+  for (let e = 0; e < numEdges; e++) {
+    const ax = xAt(ea[e]), ay = yAt(ea[e]), bx = xAt(eb[e]), by = yAt(eb[e]);
+    if (view === 'stress') {
+      const lr = Math.min(1.2, snap.loadRatio[e]);
+      const alpha = 0.08 + 0.85 * Math.min(1, lr * lr);
+      ctx.strokeStyle = lr > 0.72
+        ? `rgba(176, 48, 32, ${alpha})`
+        : `rgba(45, 45, 40, ${alpha})`;
+      ctx.lineWidth = 0.7 + 2.4 * Math.min(1, lr);
+    } else if (view === 'wave') {
+      ctx.strokeStyle = `rgba(42, 42, 38, ${0.12 + 0.35 * (snap.k[e] / 1.5)})`;
+      ctx.lineWidth = 0.8;
+    } else {
+      const ke = snap.k[e], keq = snap.kEq[e], fl = snap.flash[e];
+      if (fl > 0.06) {
+        ctx.strokeStyle = `rgba(186, 42, 28, ${0.25 + 0.75 * fl})`;
+        ctx.lineWidth = 1.4 + 2.4 * fl;
+      } else if (ke < 0.35) {
+        ctx.strokeStyle = 'rgba(150, 95, 75, 0.14)';
+        ctx.lineWidth = 0.6;
+      } else {
+        // Soft fault canyons fade; calcified ribs thicken and darken
+        const t = Math.max(0, Math.min(1, (keq - 0.35) / 1.15));
+        ctx.strokeStyle = `rgba(34, 34, 30, ${0.09 + 0.80 * t * t})`;
+        ctx.lineWidth = 0.55 + 2.55 * t * t;
+      }
+    }
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+  }
+
+  if ($('opt-walkers').checked) {
+    // Stereo pickups L & R
+    for (const [idx, label] of [[engine.pL, 'L'], [engine.pR, 'R']]) {
+      const px = xAt(idx), py = yAt(idx);
+      ctx.strokeStyle = '#262622'; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(px, py, 8, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#262622'; ctx.font = '11px system-ui';
+      ctx.fillText(label, px - 3, py + 4);
+    }
+    // Wandering slow strain drivers (dimmed when in Afterlife)
+    for (let d = 0; d < 2; d++) {
+      const x = pad + snap.drivers[d * 3] * span;
+      const y = pad + snap.drivers[d * 3 + 1] * span;
+      const a = snap.drivers[d * 3 + 2];
+      ctx.strokeStyle = snap.driving ? 'rgba(38, 38, 34, 0.75)' : 'rgba(130, 130, 120, 0.28)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * 14, y + Math.sin(a) * 14); ctx.stroke();
+    }
+  }
+
+  // Seismograph strip (top = L/R velocity envelope, bottom = rupture bursts)
+  const sw = $('seismo').width, sh = $('seismo').height;
+  sCtx.fillStyle = '#f6f5ef'; sCtx.fillRect(0, 0, sw, sh);
+  sCtx.strokeStyle = '#d3d2c8'; sCtx.beginPath(); sCtx.moveTo(0, 56); sCtx.lineTo(sw, 56); sCtx.stroke();
+  for (let i = 0; i < historyLen; i++) {
+    const idx = (histPos + i) % historyLen;
+    const x = (i / historyLen) * sw;
+    const hL = Math.min(48, waveHistL[idx] * 700);
+    const hR = Math.min(48, waveHistR[idx] * 700);
+    sCtx.fillStyle = 'rgba(48, 86, 128, 0.75)'; sCtx.fillRect(x, 54 - hL, 2, hL);
+    sCtx.fillStyle = 'rgba(155, 76, 48, 0.65)'; sCtx.fillRect(x, 58, 2, hR);
+    if (rupHist[idx] > 0) {
+      const rh = Math.min(28, 4 + rupHist[idx] * 3.2);
+      sCtx.fillStyle = 'rgba(186, 42, 28, 0.85)'; sCtx.fillRect(x, sh - rh, 2, rh);
+    }
+  }
+
+  // Update telemetry
+  $('clock').textContent = `${snap.timeSec.toFixed(2)} s`;
+  $('phase-tag').textContent = snap.driving
+    ? `DRIVING (${engine.config.driveMode === 'shock' ? 'shock-coupled' : 'blind control'})`
+    : 'AFTERLIFE · ZERO EXTERNAL DRIVE (residual stress & aftershocks)';
+  $('m-rups').textContent = String(snap.totalRuptures);
+  $('m-avs').textContent = String(snap.avalancheCount);
+  $('m-after').textContent = String(snap.afterlifeRuptures);
+  $('m-soft').textContent = `${(snap.softFrac * 100).toFixed(1)}%`;
+  $('m-rib').textContent = `${(snap.ribFrac * 100).toFixed(1)}%`;
+  $('m-range').textContent = `${snap.kMin.toFixed(2)} – ${snap.kMax.toFixed(2)}`;
+  $('m-peak').textContent = `${snap.peakL.toFixed(3)} / ${snap.peakR.toFixed(3)}`;
+}
+
+function frame(now) {
+  const dt = lastFrameMs === null ? 0 : Math.min(0.05, (now - lastFrameMs) / 1000);
+  lastFrameMs = now;
+  if (running && !audioActive && dt > 0) {
+    const steps = Math.max(1, Math.round(dt * PHYS_RATE));
+    for (let i = 0; i < steps; i++) engine.stepOnce();
+    latestSnap = engine.getRenderSnapshot();
+    recordSeismo(latestSnap);
+  }
+  drawWorld(latestSnap);
+  requestAnimationFrame(frame);
+}
+
+// Controls
+$('btn-run').addEventListener('click', () => {
+  running = !running;
+  $('btn-run').setAttribute('aria-pressed', String(running));
+  $('btn-run').textContent = running ? '일시정지' : '실행';
+  if (workletNode) workletNode.port.postMessage({ type: 'running', value: running });
+});
+$('btn-reset').addEventListener('click', () => {
+  const seed = Number($('seed').value) >>> 0;
+  engine.reset(seed); pushConfig();
+  waveHistL.fill(0); waveHistR.fill(0); rupHist.fill(0);
+  if (workletNode) {
+    workletNode.port.postMessage({ type: 'reset', seed });
+    workletNode.port.postMessage({ type: 'config', patch: engine.config });
+  }
+  latestSnap = engine.getRenderSnapshot();
+});
+$('btn-audio').addEventListener('click', () => { void toggleAudio(); });
+$('gain').addEventListener('input', () => {
+  const db = Number($('gain').value);
+  $('gain-val').textContent = `+${db} dB`;
+  if (workletNode) workletNode.port.postMessage({ type: 'gain', db });
+});
+for (const id of ['drive-mode', 'auto-stop', 'opt-breathing', 'opt-fatigue', 'opt-overdamped']) {
+  $(id).addEventListener('change', pushConfig);
+}
+
+pushConfig();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
+```
+
+### 브라우저에서 바로 확인해 볼 최소 관찰 포인트 (Suggested Browser Checks)
+1. **음색과 균열 개구**: 로컬 서버로 열고 `Audio On` 상태에서 `0–18 s` 구동 구간을 들어볼 때, 초기의 밝은 울림에서 단층 분지·경화 늑골이 갈라지며 음색이 낮고 거칠어지는지, 그리고 파단 순간이 "유기적 균열음"인지 "디지털 틱"인지 확인한다. (너무 날카로우면 유한 파단 시간 2–4 ms 도입이 첫 개선 후보다.)
+2. **무구동 여진(Afterlife)**: `18 s` 이후 `AFTERLIFE` 상태에서 화면의 붉은 섬광과 함께 조용한 공간에서 불규칙한 여진이 이어지는지, 그리고 `Subcritical Fatigue`를 껐을 때 여진이 거의 사라지는지 대조한다.
+3. **양방향 음향 반동 대조**: 같은 시드로 `Shock-Coupled Walkers`와 `Blind Walkers`를 비교했을 때 늑골(`Calcified Ribs`) 비율과 시각적 구조 대비가 실제로 다르게 자라는지 확인한다.
+4. **실시간 성능**: `256 nodes / 930 edges` 고정 크기이므로 1분, 5분 이상 켜 두어도 오디오 드롭아웃이나 CPU 상승이 없는지 확인한다.

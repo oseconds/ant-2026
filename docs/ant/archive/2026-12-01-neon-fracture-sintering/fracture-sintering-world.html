@@ -1,0 +1,913 @@
+<!doctype html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Fracture-Sintering Acoustic Medium — Independent Prototype</title>
+    <style>
+        :root {
+            color-scheme: light;
+            font: 13px/1.5 system-ui, -apple-system, sans-serif;
+            color: #262622;
+            background: #e9e8e2;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+        }
+
+        main {
+            max-width: 1120px;
+            margin: 0 auto;
+            padding: 20px 24px 32px;
+        }
+
+        header {
+            border-bottom: 1px solid #b8b7ae;
+            padding-bottom: 10px;
+            margin-bottom: 14px;
+        }
+
+        .eyebrow {
+            font-size: 11px;
+            letter-spacing: .08em;
+            color: #63635b;
+            margin: 0;
+        }
+
+        h1 {
+            font-size: 24px;
+            font-weight: 500;
+            letter-spacing: -.03em;
+            margin: 2px 0 4px;
+        }
+
+        header p {
+            margin: 2px 0 0;
+            color: #52524a;
+        }
+
+        .toolbar,
+        .toggles {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px 14px;
+            margin-bottom: 10px;
+        }
+
+        label {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        button,
+        select,
+        input {
+            font: inherit;
+            color: inherit;
+        }
+
+        button,
+        select,
+        input[type=number] {
+            border: 1px solid #aeaea4;
+            background: #f6f5ef;
+            padding: 4px 9px;
+            border-radius: 2px;
+        }
+
+        button {
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #deded4;
+        }
+
+        button[aria-pressed="true"] {
+            background: #2d2d28;
+            color: #f6f5ef;
+            border-color: #2d2d28;
+        }
+
+        input[type=number] {
+            width: 112px;
+        }
+
+        input[type=range] {
+            width: 96px;
+            accent-color: #2d2d28;
+        }
+
+        .timebar {
+            display: flex;
+            gap: 18px;
+            align-items: baseline;
+            margin: 10px 0 8px;
+            font-variant-numeric: tabular-nums;
+        }
+
+        #clock {
+            font-size: 20px;
+            font-weight: 500;
+        }
+
+        #phase-tag {
+            font-size: 12px;
+            color: #5c5c53;
+        }
+
+        .stage {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 260px;
+            gap: 14px;
+            align-items: start;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            background: #f6f5ef;
+            border: 1px solid #b8b7ae;
+        }
+
+        #world {
+            aspect-ratio: 1 / 1;
+        }
+
+        #seismo {
+            height: 112px;
+            margin-top: 10px;
+        }
+
+        aside {
+            border: 1px solid #b8b7ae;
+            background: #f2f1ea;
+            padding: 12px;
+            font-size: 12px;
+            font-variant-numeric: tabular-nums;
+        }
+
+        aside h2 {
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: .06em;
+            color: #63635b;
+            margin: 0 0 8px;
+        }
+
+        dl {
+            margin: 0;
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 5px 10px;
+        }
+
+        dt {
+            color: #5f5f56;
+        }
+
+        dd {
+            margin: 0;
+            text-align: right;
+            font-weight: 500;
+        }
+
+        .legend {
+            font-size: 11px;
+            color: #5f5f56;
+            margin-top: 12px;
+            padding-top: 10px;
+            border-top: 1px solid #cfcec5;
+            line-height: 1.55;
+        }
+
+        #status {
+            min-height: 18px;
+            font-size: 12px;
+            color: #52524a;
+            margin: 8px 0 0;
+        }
+
+        @media (max-width: 820px) {
+            .stage {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <main>
+        <header>
+            <p class="eyebrow">INDEPENDENT GENERATIVE WORLD PROTOTYPE · STAGE-3 PARAMETERS (Fs = 12,000 Hz, N = 16)</p>
+            <h1>Fracture-Sintering Acoustic Medium</h1>
+            <p>느린 기하 불일치(eigenstrain)가 조용히 응력을 쌓고, 결합 파단이 형태 변화와 탄성 음파를 동시에 생성합니다. 외부 신스·샘플·발소리 타격이 없습니다.</p>
+        </header>
+
+        <section class="toolbar" aria-label="Primary controls">
+            <button id="btn-run" aria-pressed="true">일시정지</button>
+            <button id="btn-reset">초기화</button>
+            <button id="btn-audio" aria-pressed="false">Audio Off</button>
+            <label>Monitor <input id="gain" type="range" min="0" max="36" step="1" value="18" /><output
+                    id="gain-val">+18 dB</output></label>
+            <label>Seed <input id="seed" type="number" min="0" max="4294967295" step="1" value="20261005" /></label>
+            <label>Drive
+                <select id="drive-mode">
+                    <option value="shock">Shock-Coupled Walkers</option>
+                    <option value="blind">Blind Walkers (Control)</option>
+                    <option value="off">Afterlife (Zero Drive)</option>
+                </select>
+            </label>
+            <label>Auto-stop (s) <input id="auto-stop" type="number" min="0" max="600" step="1" value="18"
+                    title="0 = never stop" /></label>
+        </section>
+
+        <section class="toggles" aria-label="Physics ablations and view">
+            <label>View
+                <select id="view-mode">
+                    <option value="material">Material (Faults · Ribs · Live Cracks)</option>
+                    <option value="wave">Acoustic Wave Field (v)</option>
+                    <option value="stress">Hidden Stress Chains (|σ|/τ)</option>
+                </select>
+            </label>
+            <label><input id="opt-breathing" type="checkbox" checked /> Breathing Cracks (C²)</label>
+            <label><input id="opt-fatigue" type="checkbox" checked /> Subcritical Fatigue</label>
+            <label><input id="opt-overdamped" type="checkbox" /> Overdamped Control (10× γ)</label>
+            <label><input id="opt-walkers" type="checkbox" checked /> Show Walkers &amp; Pickups</label>
+        </section>
+
+        <div class="timebar">
+            <output id="clock">0.00 s</output>
+            <span id="phase-tag">DRIVING (shock-coupled)</span>
+        </div>
+
+        <div class="stage">
+            <div>
+                <canvas id="world" width="760" height="760"></canvas>
+                <canvas id="seismo" width="760" height="112"
+                    aria-label="Stereo pickup waveform and rupture seismograph"></canvas>
+                <p id="status" role="status" aria-live="polite">Visual mode ready. Click "Audio Off" over
+                    http://localhost to run the 12,000 Hz AudioWorklet.</p>
+            </div>
+
+            <aside>
+                <h2>World Telemetry</h2>
+                <dl>
+                    <dt>Mesh (fixed O(E))</dt>
+                    <dd>256 nodes / 930 edges</dd>
+                    <dt>Physics Rate</dt>
+                    <dd>12,000 Hz</dd>
+                    <dt>Total Ruptures</dt>
+                    <dd id="m-rups">0</dd>
+                    <dt>Avalanches</dt>
+                    <dd id="m-avs">0</dd>
+                    <dt>Afterlife Ruptures</dt>
+                    <dd id="m-after">0</dd>
+                    <dt>Soft Faults (k_eq&lt;.75)</dt>
+                    <dd id="m-soft">0%</dd>
+                    <dt>Calcified Ribs (&gt;1.10)</dt>
+                    <dd id="m-rib">0%</dd>
+                    <dt>k_eq Range</dt>
+                    <dd id="m-range">1.00 – 1.00</dd>
+                    <dt>Pickup Peak (L/R)</dt>
+                    <dd id="m-peak">0.000</dd>
+                    <dt>Engine Owner</dt>
+                    <dd id="m-owner">Main thread</dd>
+                </dl>
+                <div class="legend">
+                    <strong>읽는 법 (Material View):</strong><br />
+                    • 밝은 여백 / 연한 선: 파단되어 연화된 단층 분지 (k_eq↓)<br />
+                    • 굵고 짙은 잉크 선: 하중을 버티며 석회화된 음향 늑골 (k_eq↑)<br />
+                    • 붉은 섬광 선: 방금 파단된 활성 균열 (음파 방출원)<br />
+                    • 푸른/회색 물결: 픽업 L/R로 전파되는 실제 탄성파 속도장<br />
+                    • Auto-stop 경과 후에도 구동 없이 <strong>여진(Afterlife)</strong>이 계속 들리는지 확인하세요.
+                </div>
+            </aside>
+        </div>
+    </main>
+
+    <script type="module">
+        // =========================================================================
+        // Shared Pure Physics Core (serialized verbatim into the AudioWorklet Blob
+        // so Main-Thread visual mode and AudioWorklet audio mode run IDENTICAL math)
+        // =========================================================================
+        function createSeismicCoreSource() {
+            return `
+  const N = 16;
+  const NUM_NODES = N * N;
+  const PHYS_RATE = 12000;
+  const DT_WAVE = 0.20;
+  const GROUND = 0.008;
+  const GAMMA_BASE = 0.0042;
+  const EPS0 = 0.012;
+  const SLOW_STRIDE = 200;     // 60 Hz slow structural & driver clock
+  const RUPTURE_STRIDE = 4;    // 3,000 Hz acoustic-speed rupture check
+
+  function buildMesh() {
+    const ea = [], eb = [], wg = [], eux = [], euy = [], ex = [], ey = [];
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const i = y * N + x;
+        const x0 = x / (N - 1), y0 = y / (N - 1);
+        const add = (j, w, ux, uy) => {
+          ea.push(i); eb.push(j); wg.push(w); eux.push(ux); euy.push(uy);
+          ex.push(0.5 * (x0 + (j % N) / (N - 1)));
+          ey.push(0.5 * (y0 + Math.floor(j / N) / (N - 1)));
+        };
+        if (x + 1 < N) add(i + 1, 1.0, 1.0, 0.0);
+        if (y + 1 < N) add(i + N, 1.0, 0.0, 1.0);
+        if (x + 1 < N && y + 1 < N) add(i + N + 1, 0.70710678, 0.70710678, 0.70710678);
+        if (x - 1 >= 0 && y + 1 < N) add(i + N - 1, 0.70710678, -0.70710678, 0.70710678);
+      }
+    }
+    return {
+      ea: new Int32Array(ea), eb: new Int32Array(eb),
+      wg: new Float64Array(wg), eux: new Float64Array(eux), euy: new Float64Array(euy),
+      ex: new Float64Array(ex), ey: new Float64Array(ey),
+      numEdges: ea.length
+    };
+  }
+
+  class SeismicEngine {
+    constructor(seed = 20261005) {
+      this.mesh = buildMesh();
+      this.pL = Math.floor(0.25 * (N - 1)) + Math.floor(0.5 * (N - 1)) * N;
+      this.pR = Math.floor(0.75 * (N - 1)) + Math.floor(0.5 * (N - 1)) * N;
+      this.config = {
+        driveMode: 'shock',   // 'shock' | 'blind' | 'off'
+        autoStopSec: 18,
+        breathing: true,
+        fatigue: true,
+        overdamped: false
+      };
+      this.force = new Float64Array(NUM_NODES);
+      this.stress = new Float64Array(this.mesh.numEdges);
+      this.flash = new Float32Array(this.mesh.numEdges); // pure visual decay of recent snaps
+      this.reset(seed);
+    }
+
+    rand() {
+      this.rngState = (Math.imul(1664525, this.rngState) + 1013904223) >>> 0;
+      return this.rngState / 4294967296;
+    }
+
+    randn() {
+      const u1 = Math.max(1e-12, this.rand());
+      const u2 = this.rand();
+      return Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(6.283185307179586 * u2);
+    }
+
+    reset(seed = 20261005) {
+      this.seed = (Number(seed) >>> 0);
+      this.rngState = this.seed;
+      const E = this.mesh.numEdges;
+      this.tau0 = new Float64Array(E);
+      for (let e = 0; e < E; e++) this.tau0[e] = 0.16 * (0.75 + 0.50 * this.rand());
+      this.u = new Float64Array(NUM_NODES);
+      this.v = new Float64Array(NUM_NODES);
+      this.vEnv = new Float64Array(NUM_NODES);
+      this.k = new Float64Array(E).fill(1.0);
+      this.kEq = new Float64Array(E).fill(1.0);
+      this.s = new Float64Array(E).fill(1.0);
+      this.ell = new Float64Array(E);
+      this.stress.fill(0);
+      this.flash.fill(0);
+      this.drivers = new Float64Array([0.30, 0.42, 0.50, 0.70, 0.58, 2.60]);
+      this.stepCount = 0;
+      this.totalRuptures = 0;
+      this.afterlifeRuptures = 0;
+      this.avalancheCount = 0;
+      this.lastRuptureStep = -999999;
+      this.recentRuptures = 0;
+      this.peakL = 0;
+      this.peakR = 0;
+    }
+
+    exportState() {
+      return {
+        seed: this.seed, rngState: this.rngState, stepCount: this.stepCount,
+        totalRuptures: this.totalRuptures, afterlifeRuptures: this.afterlifeRuptures,
+        avalancheCount: this.avalancheCount, lastRuptureStep: this.lastRuptureStep,
+        config: { ...this.config },
+        tau0: Array.from(this.tau0), u: Array.from(this.u), v: Array.from(this.v),
+        vEnv: Array.from(this.vEnv), k: Array.from(this.k), kEq: Array.from(this.kEq),
+        s: Array.from(this.s), ell: Array.from(this.ell), drivers: Array.from(this.drivers)
+      };
+    }
+
+    importState(st) {
+      this.seed = st.seed >>> 0;
+      this.rngState = st.rngState >>> 0;
+      this.stepCount = st.stepCount;
+      this.totalRuptures = st.totalRuptures;
+      this.afterlifeRuptures = st.afterlifeRuptures;
+      this.avalancheCount = st.avalancheCount;
+      this.lastRuptureStep = st.lastRuptureStep;
+      Object.assign(this.config, st.config);
+      this.tau0.set(st.tau0); this.u.set(st.u); this.v.set(st.v);
+      this.vEnv.set(st.vEnv); this.k.set(st.k); this.kEq.set(st.kEq);
+      this.s.set(st.s); this.ell.set(st.ell); this.drivers.set(st.drivers);
+    }
+
+    isDriving() {
+      if (this.config.driveMode === 'off') return false;
+      if (this.config.autoStopSec > 0 && this.stepCount >= this.config.autoStopSec * PHYS_RATE) return false;
+      return true;
+    }
+
+    stepOnce() {
+      const { ea, eb, wg, eux, euy, ex, ey, numEdges } = this.mesh;
+      const u = this.u, v = this.v, k = this.k, kEq = this.kEq, s = this.s, ell = this.ell;
+      const tau0 = this.tau0, stress = this.stress, force = this.force;
+      const breathing = this.config.breathing;
+      const gamma = this.config.overdamped ? GAMMA_BASE * 10.0 : GAMMA_BASE;
+      const checkRupture = (this.stepCount % RUPTURE_STRIDE) === 0;
+      const driving = this.isDriving();
+
+      for (let i = 0; i < NUM_NODES; i++) force[i] = -GROUND * u[i] - gamma * v[i];
+
+      let brokenNow = 0;
+      for (let e = 0; e < numEdges; e++) {
+        const a = ea[e], b = eb[e];
+        const du = u[b] - u[a];
+        let eps = du - ell[e];
+        let ke = k[e];
+        let st;
+        if (breathing && eps < 0 && kEq[e] > ke) {
+          const neg = -eps;
+          st = wg[e] * (ke * eps - 0.5 * (kEq[e] - ke) * (neg * neg / (neg + EPS0)));
+        } else {
+          st = wg[e] * ke * eps;
+        }
+
+        if (checkRupture && ke > 0.20 && Math.abs(st) > tau0[e] * s[e]) {
+          brokenNow++;
+          ke = Math.max(0.02, ke * 0.18);
+          k[e] = ke;
+          s[e] = Math.max(0.25, s[e] * 0.70);
+          kEq[e] = Math.max(0.16, kEq[e] * 0.78);
+          ell[e] += 0.68 * (du - ell[e]);
+          this.flash[e] = 1.0;
+          eps = du - ell[e];
+          if (breathing && eps < 0 && kEq[e] > ke) {
+            const neg = -eps;
+            st = wg[e] * (ke * eps - 0.5 * (kEq[e] - ke) * (neg * neg / (neg + EPS0)));
+          } else {
+            st = wg[e] * ke * eps;
+          }
+        }
+        stress[e] = st;
+        force[a] += st;
+        force[b] -= st;
+      }
+
+      if (brokenNow > 0) {
+        this.totalRuptures += brokenNow;
+        if (!driving) this.afterlifeRuptures += brokenNow;
+        this.recentRuptures += brokenNow;
+        if (this.stepCount - this.lastRuptureStep > 480) this.avalancheCount++; // 40 ms gap
+        this.lastRuptureStep = this.stepCount;
+      }
+
+      for (let i = 0; i < NUM_NODES; i++) {
+        const vi = v[i] + DT_WAVE * force[i];
+        v[i] = vi;
+        u[i] += DT_WAVE * vi;
+      }
+
+      if (checkRupture) {
+        for (let i = 0; i < NUM_NODES; i++) {
+          const av = Math.abs(v[i]);
+          const dec = this.vEnv[i] * 0.985;
+          this.vEnv[i] = av > dec ? av : dec;
+        }
+      }
+
+      if ((this.stepCount % SLOW_STRIDE) === 0) {
+        for (let e = 0; e < numEdges; e++) this.flash[e] *= 0.86;
+        if (driving) {
+          const coupled = this.config.driveMode === 'shock';
+          for (let d = 0; d < 2; d++) {
+            const o = d * 3;
+            let dxPos = this.drivers[o], dyPos = this.drivers[o + 1], ang = this.drivers[o + 2];
+            let torque = 0, speed = 0.0048;
+            if (coupled) {
+              const gx = Math.max(1, Math.min(N - 2, Math.floor(dxPos * (N - 1))));
+              const gy = Math.max(1, Math.min(N - 2, Math.floor(dyPos * (N - 1))));
+              const dvx = 0.5 * (this.vEnv[gy * N + gx + 1] - this.vEnv[gy * N + gx - 1]);
+              const dvy = 0.5 * (this.vEnv[(gy + 1) * N + gx] - this.vEnv[(gy - 1) * N + gx]);
+              const hx = Math.cos(ang), hy = Math.sin(ang);
+              torque = -1.2 * (hx * dvy - hy * dvx);
+              speed = 0.0048 * (1.0 + Math.tanh(this.vEnv[gy * N + gx] * 14.0));
+            }
+            ang += 0.14 * this.randn() + torque;
+            dxPos += speed * Math.cos(ang);
+            dyPos += speed * Math.sin(ang);
+            if (dxPos < 0.10 || dxPos > 0.90) { ang = Math.PI - ang; dxPos = Math.max(0.10, Math.min(0.90, dxPos)); }
+            if (dyPos < 0.10 || dyPos > 0.90) { ang = -ang; dyPos = Math.max(0.10, Math.min(0.90, dyPos)); }
+            this.drivers[o] = dxPos; this.drivers[o + 1] = dyPos; this.drivers[o + 2] = ang;
+            const ca = Math.cos(ang), sa = Math.sin(ang);
+            const inv2s2 = 1.0 / (2.0 * 0.080 * 0.080);
+            for (let e = 0; e < numEdges; e++) {
+              const rx = ex[e] - dxPos, ry = ey[e] - dyPos;
+              const d2 = rx * rx + ry * ry;
+              if (d2 > 0.06) continue;
+              const w = Math.exp(-d2 * inv2s2);
+              ell[e] += 0.011 * w * (eux[e] * ca + euy[e] * sa);
+            }
+          }
+        }
+
+        const fatigueOn = this.config.fatigue;
+        for (let e = 0; e < numEdges; e++) {
+          const effTh = tau0[e] * s[e];
+          const lr = Math.abs(stress[e]) / (effTh + 1e-9);
+          const over = lr > 0.35 ? (lr - 0.35) : 0;
+          const subcrit = fatigueOn ? 0.016 * over * over * over : 0;
+          const dk = 0.0014 * (kEq[e] - k[e]) * Math.exp(-2.0 * lr);
+          const ds = 0.0010 * (1.0 - s[e]) * Math.exp(-3.0 * lr) - subcrit * s[e];
+          const cBand = Math.max(0, Math.min(1, (lr - 0.20) * (0.85 - lr) * 6.0));
+          if (k[e] > 0.5) {
+            const nextKeq = kEq[e] + 0.0012 * cBand * (1.65 - kEq[e]);
+            kEq[e] = nextKeq < 0.16 ? 0.16 : nextKeq > 1.65 ? 1.65 : nextKeq;
+          }
+          const du = u[eb[e]] - u[ea[e]];
+          ell[e] += (0.00008 + (dk > 0 ? 2.2 * dk : 0)) * (du - ell[e]);
+          const nk = k[e] + dk;
+          k[e] = nk < 0.02 ? 0.02 : nk > 1.65 ? 1.65 : nk;
+          const ns = s[e] + ds;
+          s[e] = ns < 0.15 ? 0.15 : ns > 1.0 ? 1.0 : ns;
+        }
+      }
+
+      this.stepCount++;
+      const outL = v[this.pL], outR = v[this.pR];
+      const aL = Math.abs(outL), aR = Math.abs(outR);
+      if (aL > this.peakL) this.peakL = aL;
+      if (aR > this.peakR) this.peakR = aR;
+      return [outL, outR];
+    }
+
+    getRenderSnapshot() {
+      const E = this.mesh.numEdges;
+      const loadRatio = new Float32Array(E);
+      let soft = 0, rib = 0, kMin = 9, kMax = 0;
+      for (let e = 0; e < E; e++) {
+        const keq = this.kEq[e];
+        if (keq < 0.75) soft++;
+        if (keq > 1.10) rib++;
+        if (keq < kMin) kMin = keq;
+        if (keq > kMax) kMax = keq;
+        loadRatio[e] = Math.abs(this.stress[e]) / (this.tau0[e] * this.s[e] + 1e-9);
+      }
+      const snap = {
+        timeSec: this.stepCount / PHYS_RATE,
+        driving: this.isDriving(),
+        totalRuptures: this.totalRuptures,
+        afterlifeRuptures: this.afterlifeRuptures,
+        avalancheCount: this.avalancheCount,
+        recentRuptures: this.recentRuptures,
+        softFrac: soft / E, ribFrac: rib / E, kMin, kMax,
+        peakL: this.peakL, peakR: this.peakR,
+        k: Float32Array.from(this.k),
+        kEq: Float32Array.from(this.kEq),
+        flash: Float32Array.from(this.flash),
+        v: Float32Array.from(this.v),
+        loadRatio,
+        drivers: Float32Array.from(this.drivers)
+      };
+      this.recentRuptures = 0;
+      this.peakL = 0; this.peakR = 0;
+      return snap;
+    }
+  }
+  `;
+        }
+
+        // Build main-thread SeismicEngine from the exact same source string
+        const { SeismicEngine, N, PHYS_RATE } = new Function(`${createSeismicCoreSource()}; return { SeismicEngine, N, PHYS_RATE };`)();
+
+        // Build AudioWorklet processor source using the exact same core
+        const workletCode = `
+${createSeismicCoreSource()}
+class FractureSinteringProcessor extends AudioWorkletProcessor {
+  constructor(options) {
+    super();
+    this.engine = new SeismicEngine(options?.processorOptions?.seed ?? 20261005);
+    this.running = true;
+    this.gain = 8.0; // +18 dB default
+    this.phase = 0;
+    this.prevL = 0; this.prevR = 0;
+    this.curL = 0; this.curR = 0;
+    this.dcX1L = 0; this.dcY1L = 0;
+    this.dcX1R = 0; this.dcY1R = 0;
+    this.framesSinceSnap = 0;
+    this.port.onmessage = ({ data }) => {
+      if (!data) return;
+      if (data.type === 'import') this.engine.importState(data.state);
+      else if (data.type === 'config') Object.assign(this.engine.config, data.patch);
+      else if (data.type === 'running') this.running = Boolean(data.value);
+      else if (data.type === 'gain') this.gain = Math.pow(10, Number(data.db) / 20);
+      else if (data.type === 'reset') {
+        this.engine.reset(data.seed);
+        this.prevL = this.prevR = this.curL = this.curR = 0;
+        this.dcX1L = this.dcY1L = this.dcX1R = this.dcY1R = 0;
+      } else if (data.type === 'export-request') {
+        this.port.postMessage({ type: 'export', state: this.engine.exportState() });
+      }
+    };
+  }
+
+  process(_inputs, outputs) {
+    const out = outputs[0];
+    const L = out[0], R = out[1];
+    if (!L || !R) return true;
+    if (!this.running) { L.fill(0); R.fill(0); return true; }
+    const g = this.gain;
+    for (let i = 0; i < L.length; i++) {
+      this.phase += PHYS_RATE;
+      while (this.phase >= sampleRate) {
+        this.phase -= sampleRate;
+        this.prevL = this.curL; this.prevR = this.curR;
+        const [nL, nR] = this.engine.stepOnce();
+        this.curL = nL; this.curR = nR;
+      }
+      const a = this.phase / sampleRate;
+      const xL = this.prevL + (this.curL - this.prevL) * a;
+      const xR = this.prevR + (this.curR - this.prevR) * a;
+      // 1-pole DC blocker (~30 Hz at 48 kHz)
+      const yL = xL - this.dcX1L + 0.996 * this.dcY1L;
+      this.dcX1L = xL; this.dcY1L = yL;
+      const yR = xR - this.dcX1R + 0.996 * this.dcY1R;
+      this.dcX1R = xR; this.dcY1R = yR;
+      L[i] = Math.tanh(yL * g);
+      R[i] = Math.tanh(yR * g);
+    }
+    this.framesSinceSnap += L.length;
+    if (this.framesSinceSnap >= sampleRate / 30) {
+      this.framesSinceSnap = 0;
+      this.port.postMessage({ type: 'snapshot', snapshot: this.engine.getRenderSnapshot() });
+    }
+    return true;
+  }
+}
+registerProcessor('fracture-sintering-processor', FractureSinteringProcessor);
+`;
+
+        // =========================================================================
+        // UI, Canvas Rendering & Seamless Main-Thread <-> AudioWorklet Handoff
+        // =========================================================================
+        const $ = id => document.getElementById(id);
+        const engine = new SeismicEngine(20261005);
+        const ctx = $('world').getContext('2d');
+        const sCtx = $('seismo').getContext('2d');
+        const historyLen = 380;
+        const waveHistL = new Float32Array(historyLen);
+        const waveHistR = new Float32Array(historyLen);
+        const rupHist = new Float32Array(historyLen);
+        let histPos = 0;
+
+        let running = true;
+        let audioCtx = null, workletNode = null, audioActive = false;
+        let latestSnap = engine.getRenderSnapshot();
+        let lastFrameMs = null;
+
+        function pushConfig() {
+            const patch = {
+                driveMode: $('drive-mode').value,
+                autoStopSec: Math.max(0, Number($('auto-stop').value) || 0),
+                breathing: $('opt-breathing').checked,
+                fatigue: $('opt-fatigue').checked,
+                overdamped: $('opt-overdamped').checked
+            };
+            Object.assign(engine.config, patch);
+            if (workletNode) workletNode.port.postMessage({ type: 'config', patch });
+        }
+
+        async function toggleAudio() {
+            if (audioActive) {
+                // Pull exact state back from worklet before disconnecting
+                const state = await new Promise((resolve) => {
+                    const prev = workletNode.port.onmessage;
+                    const timer = setTimeout(() => resolve(null), 300);
+                    workletNode.port.onmessage = ({ data }) => {
+                        if (data?.type === 'export') { clearTimeout(timer); resolve(data.state); }
+                        else prev?.({ data });
+                    };
+                    workletNode.port.postMessage({ type: 'export-request' });
+                });
+                if (state) engine.importState(state);
+                workletNode.disconnect();
+                workletNode = null;
+                audioActive = false;
+                $('btn-audio').setAttribute('aria-pressed', 'false');
+                $('btn-audio').textContent = 'Audio Off';
+                $('m-owner').textContent = 'Main thread';
+                $('status').textContent = 'Audio stopped; simulation continues seamlessly on main thread.';
+                return;
+            }
+            try {
+                if (!audioCtx) {
+                    const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
+                    audioCtx = new AC({ latencyHint: 'interactive' });
+                    const blobUrl = URL.createObjectURL(new Blob([workletCode], { type: 'application/javascript' }));
+                    await audioCtx.audioWorklet.addModule(blobUrl);
+                    URL.revokeObjectURL(blobUrl);
+                }
+                await audioCtx.resume();
+                workletNode = new AudioWorkletNode(audioCtx, 'fracture-sintering-processor', {
+                    numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
+                    processorOptions: { seed: engine.seed }
+                });
+                workletNode.port.onmessage = ({ data }) => {
+                    if (data?.type === 'snapshot') {
+                        latestSnap = data.snapshot;
+                        recordSeismo(latestSnap);
+                    }
+                };
+                workletNode.port.postMessage({ type: 'import', state: engine.exportState() });
+                workletNode.port.postMessage({ type: 'running', value: running });
+                workletNode.port.postMessage({ type: 'gain', db: Number($('gain').value) });
+                workletNode.connect(audioCtx.destination);
+                audioActive = true;
+                $('btn-audio').setAttribute('aria-pressed', 'true');
+                $('btn-audio').textContent = 'Audio On';
+                $('m-owner').textContent = `AudioWorklet (${audioCtx.sampleRate} Hz)`;
+                $('status').textContent = 'Live 12,000 Hz elastic wave AudioWorklet active (stereo pickups L/R).';
+            } catch (err) {
+                $('status').textContent = `AudioWorklet error: ${err.message} (serve via http://localhost rather than file://).`;
+            }
+        }
+
+        function recordSeismo(snap) {
+            waveHistL[histPos] = snap.peakL;
+            waveHistR[histPos] = snap.peakR;
+            rupHist[histPos] = snap.recentRuptures;
+            histPos = (histPos + 1) % historyLen;
+        }
+
+        function drawWorld(snap) {
+            const W = $('world').width, H = $('world').height;
+            const pad = 42, span = W - pad * 2;
+            const view = $('view-mode').value;
+            ctx.fillStyle = '#f6f5ef';
+            ctx.fillRect(0, 0, W, H);
+
+            const { ea, eb, numEdges } = engine.mesh;
+            const xAt = idx => pad + ((idx % N) / (N - 1)) * span;
+            const yAt = idx => pad + (Math.floor(idx / N) / (N - 1)) * span;
+
+            // Subtle acoustic wave glow behind bonds
+            if (view === 'wave' || view === 'material') {
+                const cell = span / (N - 1);
+                for (let i = 0; i < N * N; i++) {
+                    const vi = snap.v[i];
+                    const mag = Math.min(1, Math.abs(vi) * (view === 'wave' ? 42 : 18));
+                    if (mag < 0.02) continue;
+                    ctx.fillStyle = vi >= 0
+                        ? `rgba(48, 86, 128, ${mag * (view === 'wave' ? 0.85 : 0.32)})`
+                        : `rgba(155, 76, 48, ${mag * (view === 'wave' ? 0.85 : 0.32)})`;
+                    ctx.beginPath();
+                    ctx.arc(xAt(i), yAt(i), cell * (view === 'wave' ? 0.52 : 0.42), 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            // Draw bonds
+            ctx.lineCap = 'round';
+            for (let e = 0; e < numEdges; e++) {
+                const ax = xAt(ea[e]), ay = yAt(ea[e]), bx = xAt(eb[e]), by = yAt(eb[e]);
+                if (view === 'stress') {
+                    const lr = Math.min(1.2, snap.loadRatio[e]);
+                    const alpha = 0.08 + 0.85 * Math.min(1, lr * lr);
+                    ctx.strokeStyle = lr > 0.72
+                        ? `rgba(176, 48, 32, ${alpha})`
+                        : `rgba(45, 45, 40, ${alpha})`;
+                    ctx.lineWidth = 0.7 + 2.4 * Math.min(1, lr);
+                } else if (view === 'wave') {
+                    ctx.strokeStyle = `rgba(42, 42, 38, ${0.12 + 0.35 * (snap.k[e] / 1.5)})`;
+                    ctx.lineWidth = 0.8;
+                } else {
+                    const ke = snap.k[e], keq = snap.kEq[e], fl = snap.flash[e];
+                    if (fl > 0.06) {
+                        ctx.strokeStyle = `rgba(186, 42, 28, ${0.25 + 0.75 * fl})`;
+                        ctx.lineWidth = 1.4 + 2.4 * fl;
+                    } else if (ke < 0.35) {
+                        ctx.strokeStyle = 'rgba(150, 95, 75, 0.14)';
+                        ctx.lineWidth = 0.6;
+                    } else {
+                        // Soft fault canyons fade; calcified ribs thicken and darken
+                        const t = Math.max(0, Math.min(1, (keq - 0.35) / 1.15));
+                        ctx.strokeStyle = `rgba(34, 34, 30, ${0.09 + 0.80 * t * t})`;
+                        ctx.lineWidth = 0.55 + 2.55 * t * t;
+                    }
+                }
+                ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+            }
+
+            if ($('opt-walkers').checked) {
+                // Stereo pickups L & R
+                for (const [idx, label] of [[engine.pL, 'L'], [engine.pR, 'R']]) {
+                    const px = xAt(idx), py = yAt(idx);
+                    ctx.strokeStyle = '#262622'; ctx.lineWidth = 1.4;
+                    ctx.beginPath(); ctx.arc(px, py, 8, 0, Math.PI * 2); ctx.stroke();
+                    ctx.fillStyle = '#262622'; ctx.font = '11px system-ui';
+                    ctx.fillText(label, px - 3, py + 4);
+                }
+                // Wandering slow strain drivers (dimmed when in Afterlife)
+                for (let d = 0; d < 2; d++) {
+                    const x = pad + snap.drivers[d * 3] * span;
+                    const y = pad + snap.drivers[d * 3 + 1] * span;
+                    const a = snap.drivers[d * 3 + 2];
+                    ctx.strokeStyle = snap.driving ? 'rgba(38, 38, 34, 0.75)' : 'rgba(130, 130, 120, 0.28)';
+                    ctx.lineWidth = 1.4;
+                    ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * 14, y + Math.sin(a) * 14); ctx.stroke();
+                }
+            }
+
+            // Seismograph strip (top = L/R velocity envelope, bottom = rupture bursts)
+            const sw = $('seismo').width, sh = $('seismo').height;
+            sCtx.fillStyle = '#f6f5ef'; sCtx.fillRect(0, 0, sw, sh);
+            sCtx.strokeStyle = '#d3d2c8'; sCtx.beginPath(); sCtx.moveTo(0, 56); sCtx.lineTo(sw, 56); sCtx.stroke();
+            for (let i = 0; i < historyLen; i++) {
+                const idx = (histPos + i) % historyLen;
+                const x = (i / historyLen) * sw;
+                const hL = Math.min(48, waveHistL[idx] * 700);
+                const hR = Math.min(48, waveHistR[idx] * 700);
+                sCtx.fillStyle = 'rgba(48, 86, 128, 0.75)'; sCtx.fillRect(x, 54 - hL, 2, hL);
+                sCtx.fillStyle = 'rgba(155, 76, 48, 0.65)'; sCtx.fillRect(x, 58, 2, hR);
+                if (rupHist[idx] > 0) {
+                    const rh = Math.min(28, 4 + rupHist[idx] * 3.2);
+                    sCtx.fillStyle = 'rgba(186, 42, 28, 0.85)'; sCtx.fillRect(x, sh - rh, 2, rh);
+                }
+            }
+
+            // Update telemetry
+            $('clock').textContent = `${snap.timeSec.toFixed(2)} s`;
+            $('phase-tag').textContent = snap.driving
+                ? `DRIVING (${engine.config.driveMode === 'shock' ? 'shock-coupled' : 'blind control'})`
+                : 'AFTERLIFE · ZERO EXTERNAL DRIVE (residual stress & aftershocks)';
+            $('m-rups').textContent = String(snap.totalRuptures);
+            $('m-avs').textContent = String(snap.avalancheCount);
+            $('m-after').textContent = String(snap.afterlifeRuptures);
+            $('m-soft').textContent = `${(snap.softFrac * 100).toFixed(1)}%`;
+            $('m-rib').textContent = `${(snap.ribFrac * 100).toFixed(1)}%`;
+            $('m-range').textContent = `${snap.kMin.toFixed(2)} – ${snap.kMax.toFixed(2)}`;
+            $('m-peak').textContent = `${snap.peakL.toFixed(3)} / ${snap.peakR.toFixed(3)}`;
+        }
+
+        function frame(now) {
+            const dt = lastFrameMs === null ? 0 : Math.min(0.05, (now - lastFrameMs) / 1000);
+            lastFrameMs = now;
+            if (running && !audioActive && dt > 0) {
+                const steps = Math.max(1, Math.round(dt * PHYS_RATE));
+                for (let i = 0; i < steps; i++) engine.stepOnce();
+                latestSnap = engine.getRenderSnapshot();
+                recordSeismo(latestSnap);
+            }
+            drawWorld(latestSnap);
+            requestAnimationFrame(frame);
+        }
+
+        // Controls
+        $('btn-run').addEventListener('click', () => {
+            running = !running;
+            $('btn-run').setAttribute('aria-pressed', String(running));
+            $('btn-run').textContent = running ? '일시정지' : '실행';
+            if (workletNode) workletNode.port.postMessage({ type: 'running', value: running });
+        });
+        $('btn-reset').addEventListener('click', () => {
+            const seed = Number($('seed').value) >>> 0;
+            engine.reset(seed); pushConfig();
+            waveHistL.fill(0); waveHistR.fill(0); rupHist.fill(0);
+            if (workletNode) {
+                workletNode.port.postMessage({ type: 'reset', seed });
+                workletNode.port.postMessage({ type: 'config', patch: engine.config });
+            }
+            latestSnap = engine.getRenderSnapshot();
+        });
+        $('btn-audio').addEventListener('click', () => { void toggleAudio(); });
+        $('gain').addEventListener('input', () => {
+            const db = Number($('gain').value);
+            $('gain-val').textContent = `+${db} dB`;
+            if (workletNode) workletNode.port.postMessage({ type: 'gain', db });
+        });
+        for (const id of ['drive-mode', 'auto-stop', 'opt-breathing', 'opt-fatigue', 'opt-overdamped']) {
+            $(id).addEventListener('change', pushConfig);
+        }
+
+        pushConfig();
+        requestAnimationFrame(frame);
+    </script>
+</body>
+
+</html>
