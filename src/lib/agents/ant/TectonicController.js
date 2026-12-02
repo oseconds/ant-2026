@@ -51,16 +51,20 @@ const DEFAULT_STATE = Object.freeze({
     fatigueGain: 1.0,
     vibToAntGain: 1.0,
     piezoDesorptionGain: 1.6,
-    vitalityFatigueEnabled: true
+    vitalityFatigueEnabled: true,
+    cleavageCutEnabled: true,
+    scarChannelGain: 1.0,
+    quakeAudioEnabled: false,
+    boundaryMode: 'open'
   }
 });
 
 /**
- * Free-exploration Piezo-Tectonic ant world:
- * - Reflective bounded arena (no radial edge-exit death tunnel)
- * - Elastic strain accumulation + stick-slip quake cascades
- * - Piezo-chemical pheromone desorption under high acoustic vibration
- * - Vibrational arousal & vitality exhaustion cycles (acoustic social contagion)
+ * Free-exploration Cleavage-Shard Piezo-Tectonic ant world:
+ * - Configurable open-exit perimeter or reflective arena
+ * - Directional 2x2 cleavage cuts dividing continuous sintered plates into stiff resonant shards
+ * - Piezo-chemical pheromone desorption under sustained vibration
+ * - Vibrational arousal & vitality exhaustion cycles + anisotropic crack channeling
  */
 export class TectonicController {
   constructor({
@@ -89,6 +93,7 @@ export class TectonicController {
     this.nextAgentId = 1;
     this.totalSpawned = 0;
     this.totalRetired = 0;
+    this.totalExitedEdges = 0;
     this.agents = [];
     this.field = null;
     this.occupancy = new LocalOccupancy();
@@ -98,7 +103,8 @@ export class TectonicController {
     this.tectonicField = tectonicField || new TectonicCrustField({
       avalancheTransfer: this.state.tectonic.avalancheTransfer,
       strainGain: this.state.tectonic.strainGain,
-      fatigueGain: this.state.tectonic.fatigueGain
+      fatigueGain: this.state.tectonic.fatigueGain,
+      cleavageCutEnabled: this.state.tectonic.cleavageCutEnabled
     });
     this.worldSolver = worldSolver || new TectonicSolver();
     this.energyBuffer40 = new Float32Array(40 * 40);
@@ -177,6 +183,7 @@ export class TectonicController {
         population: agents.length,
         totalSpawned: this.totalSpawned,
         totalRetired: this.totalRetired,
+        totalExitedEdges: this.totalExitedEdges,
         meanSpeed: agents.length ? speedSum / agents.length : 0,
         meanArousal: agents.length ? arousalSum / n : 0,
         meanVitality: agents.length ? vitalitySum / n : 1,
@@ -223,6 +230,7 @@ export class TectonicController {
     this.tectonicField.config.avalancheTransfer = this.state.tectonic.avalancheTransfer;
     this.tectonicField.config.strainGain = this.state.tectonic.strainGain;
     this.tectonicField.config.fatigueGain = this.state.tectonic.fatigueGain;
+    this.tectonicField.config.cleavageCutEnabled = this.state.tectonic.cleavageCutEnabled;
     const target = this.state.population.count;
     if (this.agents.length > target) {
       for (const a of this.agents.slice(target)) {
@@ -326,6 +334,9 @@ export class TectonicController {
     }
 
     const integrities = current.map((a) => this.tectonicField.sampleIntegrityAt(a.x, a.y));
+    const cleavages = current.map((a) => this.tectonicField.sampleCleavageAt(a.x, a.y));
+    const reflectiveBoundary = this.state.tectonic.boundaryMode === 'reflective';
+    const scarGain = this.state.tectonic.scarChannelGain ?? 0;
     const previousRear = current.map((a) => this.bodyPoseController.getSnapshot(a)?.gasterRear || gasterRearPoint(a));
     const sensed = current.map((a, idx) => this.occupancy.sense(a, current, 1 + 0.35 * integrities[idx]));
 
@@ -361,6 +372,7 @@ export class TectonicController {
     const displacements = current.map((agent, i) => {
       const info = sensed[i];
       const integrity = integrities[i];
+      const cl = cleavages[i];
       const arousal = agent.arousal ?? 0;
       const separationMagnitude = Math.hypot(info.separationX, info.separationY);
       const localTurn = clamp(
@@ -371,10 +383,23 @@ export class TectonicController {
       let targetHeading = blendAngle(agent.intentHeading, agent.heading,
         agent.trailAdherence * ADHERENCE_HEADING_WEIGHT) + localTurn;
 
-      // Smooth boundary turning force inside reflective arena margin
-      const bTurn = boundaryRepulsionVector(agent.x, agent.y);
-      if (bTurn.mag > 0) {
-        targetHeading = blendAngle(targetHeading, bTurn.angle, Math.min(0.85, bTurn.mag));
+      // Smooth boundary turning force applies ONLY in reflective arena mode
+      if (reflectiveBoundary) {
+        const bTurn = boundaryRepulsionVector(agent.x, agent.y);
+        if (bTurn.mag > 0) {
+          targetHeading = blendAngle(targetHeading, bTurn.angle, Math.min(0.85, bTurn.mag));
+        }
+      }
+
+      // Irreversible cleaved-seam channeling: subtle physical deflection along crack tangent when hitting steep ridge
+      let crossCleavage = 0;
+      if (scarGain > 0 && cl.lMax > 0.08) {
+        const hx = Math.cos(agent.heading), hy = Math.sin(agent.heading);
+        crossCleavage = Math.abs(hx * cl.nx + hy * cl.ny);
+        let tx = -cl.ny, ty = cl.nx;
+        if (hx * tx + hy * ty < 0) { tx = -tx; ty = -ty; }
+        targetHeading = blendAngle(targetHeading, Math.atan2(ty, tx),
+          clamp(scarGain * 0.28 * cl.lMax * crossCleavage, 0, 0.40));
       }
 
       if (separationMagnitude > 0.03) {
@@ -394,6 +419,9 @@ export class TectonicController {
       if (agent.hesitationRemaining > 0) desiredSpeed *= HESITATION_SPEED_RATIO;
       if (agent.resting) desiredSpeed *= 0.12;
       else desiredSpeed *= (1 - 0.08 * integrity) * (1 + 0.55 * arousal);
+      if (scarGain > 0 && cl.lMax > 0.08) {
+        desiredSpeed *= 1 - clamp(scarGain * 0.34 * cl.lMax * crossCleavage, 0, 0.42);
+      }
 
       agent.targetSpeed = desiredSpeed;
       agent.accelerateToward(desiredSpeed, dt);
@@ -423,9 +451,18 @@ export class TectonicController {
         agent.vy *= scale;
       }
       const from = { x: agent.x, y: agent.y };
-      agent.x = clamp(agent.x + d.x * scale, 0.015, 0.985);
-      agent.y = clamp(agent.y + d.y * scale, 0.015, 0.985);
-      const to = { x: agent.x, y: agent.y };
+      let nextX = agent.x + d.x * scale;
+      let nextY = agent.y + d.y * scale;
+      let exiting = false;
+      if (reflectiveBoundary) {
+        nextX = clamp(nextX, 0.015, 0.985);
+        nextY = clamp(nextY, 0.015, 0.985);
+      } else {
+        exiting = nextX < 0 || nextX > 1 || nextY < 0 || nextY > 1;
+      }
+      agent.x = nextX;
+      agent.y = nextY;
+      const to = exiting ? observedSegmentEnd(from, agent) : { x: agent.x, y: agent.y };
       const travelled = Math.hypot(to.x - from.x, to.y - from.y);
       this.totalTravel += travelled;
 
@@ -448,8 +485,9 @@ export class TectonicController {
         } catch (err) { this.emit('error', { message: err.message }); }
       }
 
-      // Natural slow lifecycle turnover so cross-cohort memory persists
-      if ((agent.ageSec ?? 0) >= (agent.maxLifeSec ?? 95)) {
+      // Natural lifecycle turnover or open-perimeter boundary departure
+      if (exiting || (agent.ageSec ?? 0) >= (agent.maxLifeSec ?? 95)) {
+        if (exiting) this.totalExitedEdges += 1;
         this.applyDeposits(this.gasterDeposition.retire(agent.id, rear));
       } else {
         agent.speedPhase = wrapAngle(agent.speedPhase + dt * TAU / agent.speedCycle);
@@ -469,11 +507,13 @@ export class TectonicController {
     this.simulationTimeMs += dt * 1000;
     this.tickCount += 1;
 
-    // 3. Stick-slip tectonic avalanches -> shear-dipole impulses into PDE & worklet
+    // 3. Stick-slip tectonic avalanches -> cleave tensor updates (and optional dipole audio impulses)
     const quakes = this.tectonicField.advanceTectonics(this.simulationTimeMs);
-    for (const q of quakes) {
-      this.worldSolver.applyQuakeDipole(q);
-      this.audioBridge?.handleQuake?.(q);
+    if (this.state.tectonic.quakeAudioEnabled) {
+      for (const q of quakes) {
+        this.worldSolver.applyQuakeDipole(q);
+        this.audioBridge?.handleQuake?.(q);
+      }
     }
 
     // 4. Advance physical PDE + fast/slow acoustic vibration envelopes
@@ -516,17 +556,51 @@ export class TectonicController {
       return false;
     }
     const radius = this.state.behavior.bodyRadius;
+    const isReflective = this.state.tectonic.boundaryMode === 'reflective';
     const center = { x: 0.5, y: 0.5 };
     const spawnR = spreadInit ? 0.26 : 0.06;
     for (let attempt = 0; attempt < 16; attempt += 1) {
-      const ang = this.random() * TAU;
-      const r = Math.sqrt(this.random()) * spawnR;
-      const x = clamp(center.x + Math.cos(ang) * r, 0.08, 0.92);
-      const y = clamp(center.y + Math.sin(ang) * r, 0.08, 0.92);
+      let x;
+      let y;
+      let heading;
+      if (isReflective) {
+        const ang = this.random() * TAU;
+        const r = Math.sqrt(this.random()) * spawnR;
+        x = clamp(center.x + Math.cos(ang) * r, 0.08, 0.92);
+        y = clamp(center.y + Math.sin(ang) * r, 0.08, 0.92);
+        heading = -Math.PI + TAU * this.random();
+      } else if (spreadInit) {
+        x = 0.12 + 0.76 * this.random();
+        y = 0.12 + 0.76 * this.random();
+        heading = -Math.PI + TAU * this.random();
+      } else {
+        const edge = Math.floor(this.random() * 4);
+        const tangentPos = 0.12 + 0.76 * this.random();
+        let inwardNormal = 0;
+        if (edge === 0) {
+          x = 0.025;
+          y = tangentPos;
+          inwardNormal = 0;
+        } else if (edge === 1) {
+          x = 0.975;
+          y = tangentPos;
+          inwardNormal = Math.PI;
+        } else if (edge === 2) {
+          x = tangentPos;
+          y = 0.025;
+          inwardNormal = Math.PI * 0.5;
+        } else {
+          x = tangentPos;
+          y = 0.975;
+          inwardNormal = -Math.PI * 0.5;
+        }
+        const rawHeading = inwardNormal + (this.random() * 2 - 1) * 0.55;
+        heading = Math.atan2(Math.sin(rawHeading), Math.cos(rawHeading));
+      }
       if (this.agents.some((a) => Math.hypot(x - a.x, y - a.y) < radius + a.radius + 0.004)) continue;
       const agent = new AntAgent({
         id: 'tant-' + this.nextAgentId++,
-        x, y, radius, random: this.random, heading: -Math.PI + TAU * this.random()
+        x, y, radius, random: this.random, heading
       });
       agent.arousal = 0;
       agent.vitality = 0.75 + 0.25 * this.random();
@@ -535,7 +609,8 @@ export class TectonicController {
       agent.maxLifeSec = 75 + 45 * this.random();
       this.agents.push(agent);
       this.totalSpawned += 1;
-      if (this.agents.length < this.state.population.count) this.nextSpawnTimeMs = this.simulationTimeMs + SPAWN_INTERVAL_MS;
+      const intervalMs = isReflective ? SPAWN_INTERVAL_MS : 260;
+      if (this.agents.length < this.state.population.count) this.nextSpawnTimeMs = this.simulationTimeMs + intervalMs;
       else this.nextSpawnTimeMs = null;
       return true;
     }
@@ -681,7 +756,23 @@ function normalizeState(input) {
   s.tectonic.vibToAntGain = clampFinite(s.tectonic.vibToAntGain, 0, 6, 1.0);
   s.tectonic.piezoDesorptionGain = clampFinite(s.tectonic.piezoDesorptionGain, 0, 12, 1.6);
   s.tectonic.vitalityFatigueEnabled = s.tectonic.vitalityFatigueEnabled !== false;
+  s.tectonic.cleavageCutEnabled = s.tectonic.cleavageCutEnabled !== false;
+  s.tectonic.scarChannelGain = clampFinite(s.tectonic.scarChannelGain, 0, 4, 1.0);
+  s.tectonic.quakeAudioEnabled = Boolean(s.tectonic.quakeAudioEnabled);
+  s.tectonic.boundaryMode = s.tectonic.boundaryMode === 'reflective' ? 'reflective' : 'open';
   return s;
+}
+
+function observedSegmentEnd(from, to) {
+  let fraction = 1;
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  if (dx < 0) fraction = Math.min(fraction, (0 - from.x) / dx);
+  else if (dx > 0) fraction = Math.min(fraction, (1 - from.x) / dx);
+  if (dy < 0) fraction = Math.min(fraction, (0 - from.y) / dy);
+  else if (dy > 0) fraction = Math.min(fraction, (1 - from.y) / dy);
+  fraction = Math.max(0, Math.min(1, fraction));
+  return { x: clamp(from.x + dx * fraction, 0, 1), y: clamp(from.y + dy * fraction, 0, 1) };
 }
 
 function mergeState(base, patch) {

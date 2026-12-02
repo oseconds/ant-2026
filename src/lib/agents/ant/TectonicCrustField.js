@@ -25,13 +25,17 @@ const DEFAULT_CONFIG = Object.freeze({
   fatigueGain: 1.0,
   vibFatigueGain: 1.0,
   quenchRateScale: 1.0,
-  binderHalfSaturation: 0.035
+  binderHalfSaturation: 0.035,
+  cleavageCutEnabled: true,
+  cleavageHealHalfLifeS: 1800,
+  seamReliefThreshold: 0.55
 });
 
 /**
  * 80x80 piezo-tectonic crust field supporting co-catalytic sintering, stride
  * anisotropy, elastic strain accumulation, cascading stick-slip micro-quakes,
- * and dual fast/slow pre-master vibration envelopes on a 40x40 solver grid.
+ * symmetric 2x2 directional cleavage damage tensors, and dual fast/slow
+ * pre-master vibration envelopes on a 40x40 solver grid.
  */
 export class TectonicCrustField {
   constructor(config = {}) {
@@ -44,6 +48,9 @@ export class TectonicCrustField {
     this.quench = new Float32Array(CELLS);
     this.quenchFlux = new Float32Array(CELLS);
     this.damage = new Float32Array(CELLS);
+    this.cxx = new Float32Array(CELLS);
+    this.cyy = new Float32Array(CELLS);
+    this.cxy = new Float32Array(CELLS);
     this.strain = new Float32Array(CELLS);
     this.slipFlash = new Float32Array(CELLS);
     this.jxx = new Float32Array(CELLS);
@@ -60,6 +67,9 @@ export class TectonicCrustField {
     this.quench.fill(0);
     this.quenchFlux.fill(0);
     this.damage.fill(0);
+    this.cxx.fill(0);
+    this.cyy.fill(0);
+    this.cxy.fill(0);
     this.strain.fill(0);
     this.slipFlash.fill(0);
     this.jxx.fill(0);
@@ -76,11 +86,31 @@ export class TectonicCrustField {
     this.avalancheHistory = [];
   }
 
+  depositCleavage(idx, delta, ux, uy) {
+    if (!(delta > 0)) return;
+    // Normal vector across the crack running along unit direction (ux, uy)
+    const len = Math.hypot(ux, uy) || 1;
+    const nx = -uy / len;
+    const ny = ux / len;
+    const curMax = eigSym2x2(this.cxx[idx], this.cyy[idx], this.cxy[idx]).lMax;
+    const headroom = Math.max(0, 1 - curMax);
+    const add = Math.min(headroom, delta * (1 - 0.50 * curMax));
+    if (add <= 0) return;
+    this.cxx[idx] += add * nx * nx;
+    this.cyy[idx] += add * ny * ny;
+    this.cxy[idx] += add * nx * ny;
+    this.damage[idx] = clamp01(eigSym2x2(this.cxx[idx], this.cyy[idx], this.cxy[idx]).lMax);
+  }
+
   relax(dtSeconds) {
     if (!Number.isFinite(dtSeconds) || dtSeconds <= 0) return;
+    const cleavageMode = this.config.cleavageCutEnabled !== false;
     const compDecay = LN_TWO * dtSeconds / COMPACTION_HALF_LIFE_S;
     const minDecay = LN_TWO * dtSeconds / MINERAL_HALF_LIFE_S;
-    const healMul = Math.exp(-LN_TWO * dtSeconds / DAMAGE_HEAL_HALF_LIFE_S);
+    const healHalfLife = cleavageMode ? this.config.cleavageHealHalfLifeS : DAMAGE_HEAL_HALF_LIFE_S;
+    const healMul = Number.isFinite(healHalfLife) && healHalfLife > 0
+      ? Math.exp(-LN_TWO * dtSeconds / healHalfLife)
+      : 1;
     const tensorMul = Math.exp(-LN_TWO * dtSeconds / TENSOR_HALF_LIFE_S);
     const strainMul = Math.exp(-LN_TWO * dtSeconds / STRAIN_RELAX_HALF_LIFE_S);
     const flashMul = Math.exp(-dtSeconds / 0.35);
@@ -90,8 +120,13 @@ export class TectonicCrustField {
       const c = this.mineral[i];
       const d = this.damage[i];
       this.compaction[i] = clamp01(this.compaction[i] * Math.exp(-compDecay / (1 + 8 * c)));
-      this.mineral[i] = clamp01(c * Math.exp(-minDecay * (1 + 2.5 * d)));
-      this.damage[i] = clamp01(d * healMul);
+      this.mineral[i] = clamp01(c * Math.exp(-minDecay * (1 + (cleavageMode ? 0.35 : 2.5) * d)));
+      if (healMul !== 1) {
+        this.cxx[i] *= healMul;
+        this.cyy[i] *= healMul;
+        this.cxy[i] *= healMul;
+        this.damage[i] = clamp01(d * healMul);
+      }
       this.strain[i] = Math.max(0, this.strain[i] * strainMul);
       this.slipFlash[i] *= flashMul;
       this.jxx[i] *= tensorMul;
@@ -151,6 +186,9 @@ export class TectonicCrustField {
       return quakes;
     }
 
+    const cleavageMode = this.config.cleavageCutEnabled !== false;
+    const seamRelief = this.config.seamReliefThreshold ?? 0.55;
+
     for (let sweep = 0; sweep < MAX_AVALANCHE_SWEEPS; sweep += 1) {
       const yielding = [];
       for (let y = 1; y < W - 1; y += 1) {
@@ -161,7 +199,9 @@ export class TectonicCrustField {
           if (c < 0.10) continue;
           const q = this.quench[idx];
           const d = this.damage[idx];
-          const threshold = 0.18 + 0.40 * c * (1 - 0.50 * q) * (1 - 0.45 * d);
+          const threshold = cleavageMode
+            ? 0.18 + 0.40 * c * (1 - 0.45 * q) * (1 - 0.20 * Math.min(d, 0.40) + 1.45 * Math.max(0, d - seamRelief))
+            : 0.18 + 0.40 * c * (1 - 0.50 * q) * (1 - 0.45 * d);
           if (this.strain[idx] > threshold) {
             yielding.push([idx, x, y, threshold]);
           }
@@ -169,24 +209,61 @@ export class TectonicCrustField {
       }
       if (!yielding.length) break;
 
-      for (const [idx, x, y, threshold] of yielding) {
+      for (const [idx, x, y] of yielding) {
         const sVal = this.strain[idx];
         const residual = sVal * 0.08;
         const slip = Math.min(1.5, sVal - residual);
         this.strain[idx] = Math.max(0, sVal - slip);
-        this.damage[idx] = clamp01(this.damage[idx] + 0.16 * slip * (1 - this.damage[idx]));
+        const xx = this.jxx[idx], yy = this.jyy[idx], xy = this.jxy[idx];
+        const angle = 0.5 * Math.atan2(2 * xy, xx - yy);
+        const ux = Math.cos(angle);
+        const uy = Math.sin(angle);
+
+        if (cleavageMode) {
+          this.depositCleavage(idx, 0.24 * slip, ux, uy);
+        } else {
+          this.damage[idx] = clamp01(this.damage[idx] + 0.16 * slip * (1 - this.damage[idx]));
+        }
         this.slipFlash[idx] = Math.min(1, this.slipFlash[idx] + 0.75 + 0.5 * slip);
 
-        // Redistribute fraction `transfer` across 4 neighbors (subcritical if < 1)
-        const share = (transfer * slip) * 0.25;
-        if (share > 0) {
-          for (const nIdx of [idx - 1, idx + 1, idx - W, idx + W]) {
-            if (this.mineral[nIdx] >= 0.08) this.strain[nIdx] = Math.min(2.5, this.strain[nIdx] + share);
+        // Redistribute fraction `transfer` across valid neighbors (in cleavage mode, bias ahead into intact crust)
+        const totalShare = transfer * slip;
+        if (totalShare > 0) {
+          if (cleavageMode) {
+            const neigh = [
+              [idx - 1, -1, 0],
+              [idx + 1, 1, 0],
+              [idx - W, 0, -1],
+              [idx + W, 0, 1]
+            ];
+            let wSum = 0;
+            const weights = [0, 0, 0, 0];
+            for (let k = 0; k < 4; k += 1) {
+              const [nIdx, dx, dy] = neigh[k];
+              if (this.mineral[nIdx] < 0.08) continue;
+              const nd = this.damage[nIdx];
+              const intactFactor = Math.max(0.08, 1 - 0.75 * nd);
+              const tipBias = 0.55 + 0.75 * Math.abs(dx * ux + dy * uy);
+              const w = intactFactor * tipBias;
+              weights[k] = w;
+              wSum += w;
+            }
+            if (wSum > 0) {
+              for (let k = 0; k < 4; k += 1) {
+                if (weights[k] > 0) {
+                  const nIdx = neigh[k][0];
+                  this.strain[nIdx] = Math.min(2.5, this.strain[nIdx] + totalShare * (weights[k] / wSum));
+                }
+              }
+            }
+          } else {
+            const share = totalShare * 0.25;
+            for (const nIdx of [idx - 1, idx + 1, idx - W, idx + W]) {
+              if (this.mineral[nIdx] >= 0.08) this.strain[nIdx] = Math.min(2.5, this.strain[nIdx] + share);
+            }
           }
         }
 
-        const xx = this.jxx[idx], yy = this.jyy[idx], xy = this.jxy[idx];
-        const angle = 0.5 * Math.atan2(2 * xy, xx - yy);
         const nx = x / (W - 1);
         const ny = y / (W - 1);
         quakes.push({
@@ -240,7 +317,10 @@ export class TectonicCrustField {
       if (x < 0 || x > 1 || y < 0 || y > 1) continue;
 
       const local = this.sampleMaterialAt(x, y);
-      const integrity = local.mineral * (1 - 0.78 * local.damage);
+      const cleavageMode = this.config.cleavageCutEnabled !== false;
+      const integrity = cleavageMode
+        ? local.mineral * (1 - 0.25 * local.damage)
+        : local.mineral * (1 - 0.78 * local.damage);
       const hardness = clamp01(0.15 * local.compaction + 0.85 * integrity);
       responses.push({
         legId: contact.legId,
@@ -284,32 +364,39 @@ export class TectonicCrustField {
           }
 
           const cOld = this.mineral[idx];
-          // Inject tectonic shear strain proportional to local stiffness & arousal
+          const dOld = this.damage[idx];
+          const cleavageMode = this.config.cleavageCutEnabled !== false;
+          // Inject tectonic shear strain proportional to local stiffness & arousal (already-cleaved seams carry less load)
           if (cOld > 0.08 && this.config.strainGain > 0) {
+            const loadScale = cleavageMode ? (1 - 0.72 * dOld) : (1 - 0.5 * dOld);
             this.strain[idx] += STRAIN_FOOT_GAIN * this.config.strainGain * weight
-              * cOld * (0.55 + 0.90 * clamp01(arousal)) * (1 - 0.5 * this.damage[idx]);
+              * cOld * (0.55 + 0.90 * clamp01(arousal)) * Math.max(0.12, loadScale);
           }
 
-          // Cross-shear micro-fracture
+          // Cross-shear micro-fracture (deposits directional cleavage cut in cleavage mode)
           if (moving && cOld > 0.12 && this.config.fatigueGain > 0) {
             const jxx = this.jxx[idx], jyy = this.jyy[idx], jxy = this.jxy[idx];
             const trace = jxx + jyy;
             const dev = Math.hypot(jxx - jyy, 2 * jxy);
             const alpha = dev / (trace + 0.05);
-            if (alpha > 0.10) {
+            if (alpha > (cleavageMode ? 0.14 : 0.10)) {
               const phi = 0.5 * Math.atan2(2 * jxy, jxx - jyy);
               const s = Math.sin(heading - phi);
               const crossShear = s * s;
-              if (crossShear > 0.16) {
+              if (crossShear > (cleavageMode ? 0.20 : 0.16)) {
                 const dDelta = SHEAR_FATIGUE_RATE * this.config.fatigueGain * weight
                   * (cOld ** 1.35) * alpha * crossShear * (0.45 + 0.85 * this.quench[idx]);
-                this.damage[idx] = clamp01(this.damage[idx] + dDelta);
+                if (cleavageMode) {
+                  this.depositCleavage(idx, dDelta * 0.90, ux, uy);
+                } else {
+                  this.damage[idx] = clamp01(dOld + dDelta);
+                }
               }
             }
           }
 
           const cDelta = MINERAL_RATE * weight * (1 - cOld) * (1 - cOld)
-            * (0.08 + 0.92 * binder) * (0.20 + 0.80 * mNew) * (1 - 0.60 * this.damage[idx]);
+            * (0.08 + 0.92 * binder) * (0.20 + 0.80 * mNew) * (1 - (cleavageMode ? 0.78 : 0.60) * dOld);
           if (cDelta > 0) {
             const cNew = clamp01(cOld + cDelta);
             this.mineral[idx] = cNew;
@@ -343,7 +430,21 @@ export class TectonicCrustField {
   sampleIntegrityAt(x, y) {
     if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) return 0;
     const m = this.sampleMaterialAt(x, y);
-    return clamp01(m.mineral * (1 - 0.78 * m.damage));
+    const cleavageMode = this.config.cleavageCutEnabled !== false;
+    return clamp01(m.mineral * (1 - (cleavageMode ? 0.25 : 0.78) * m.damage));
+  }
+
+  sampleCleavageAt(x, y) {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) {
+      return { lMax: 0, lMin: 0, nx: 1, ny: 0, trace: 0 };
+    }
+    const W = TECTONIC_GRID_SIZE;
+    const col = Math.max(0, Math.min(W - 1, Math.round(x * (W - 1))));
+    const row = Math.max(0, Math.min(W - 1, Math.round(y * (W - 1))));
+    const idx = row * W + col;
+    const cxx = this.cxx[idx], cyy = this.cyy[idx], cxy = this.cxy[idx];
+    const eig = eigSym2x2(cxx, cyy, cxy);
+    return { ...eig, trace: cxx + cyy };
   }
 
   sampleVibrationAt(x, y) {
@@ -378,11 +479,15 @@ export class TectonicCrustField {
     const invRho = new Float32Array(SOLVER_CELLS);
     const damp = new Float32Array(SOLVER_CELLS);
 
+    const cleavageMode = this.config.cleavageCutEnabled !== false;
+
     for (let sy = 0; sy < SW; sy += 1) {
       const y0 = sy * 2;
       for (let sx = 0; sx < SW; sx += 1) {
         const x0 = sx * 2;
         let m = 0, c = 0, q = 0, d = 0, xx = 0, yy = 0, xy = 0;
+        let acxx = 0, acyy = 0, acxy = 0;
+        let maxSubD = -1, mcxx = 0, mcyy = 0, mcxy = 0;
         for (let dy = 0; dy < 2; dy += 1) {
           const row = (y0 + dy) * W;
           for (let dx = 0; dx < 2; dx += 1) {
@@ -394,37 +499,97 @@ export class TectonicCrustField {
             xx += this.jxx[idx];
             yy += this.jyy[idx];
             xy += this.jxy[idx];
+            const sxx = this.cxx[idx], syy = this.cyy[idx], sxy = this.cxy[idx];
+            acxx += sxx; acyy += syy; acxy += sxy;
+            if (this.damage[idx] > maxSubD) {
+              maxSubD = this.damage[idx];
+              mcxx = sxx; mcyy = syy; mcxy = sxy;
+            }
           }
         }
         m *= 0.25; c *= 0.25; q *= 0.25; d *= 0.25;
         xx *= 0.25; yy *= 0.25; xy *= 0.25;
-
-        const integrity = clamp01(c * (1 - 0.80 * d));
-        const perc = smoothstep(0.10, 0.50, integrity);
-        const alpha = clamp01(Math.hypot(xx - yy, 2 * xy) / (xx + yy + 0.05));
-        const phi = 0.5 * Math.atan2(2 * xy, xx - yy);
-
-        const bending = Math.min(0.028,
-          0.0008 + 0.026 * (0.25 * integrity + 0.75 * perc) * (0.65 + 0.65 * q) * (1 - 0.75 * d));
-        const meanT = Math.min(0.14,
-          0.008 + 0.125 * (0.30 * integrity + 0.70 * perc) * (0.70 + 0.55 * q) * (1 - 0.80 * d));
-        const tPar = Math.min(0.18, meanT * (1 + 0.85 * alpha * Math.max(integrity, perc)));
-        const tPerp = Math.max(0.003, meanT * (1 - 0.65 * alpha * Math.max(integrity, perc)));
-        const cosPhi = Math.cos(phi), sinPhi = Math.sin(phi);
-
-        const rhoVal = 1.0 + 0.50 * integrity * (1 - 0.55 * q) + 0.16 * m;
-        const intactDamp = 0.022 * (1 - perc) + (0.0014 - 0.0009 * q) * perc;
-        const dampVal = Math.min(0.055, intactDamp + 0.036 * d * c);
-        const bedVal = 0.0025 + 0.012 * perc * (1 - 0.50 * d);
+        acxx *= 0.25; acyy *= 0.25; acxy *= 0.25;
 
         const out = sy * SW + sx;
-        B[out] = bending;
-        Tx[out] = tPar * cosPhi * cosPhi + tPerp * sinPhi * sinPhi;
-        Ty[out] = tPar * sinPhi * sinPhi + tPerp * cosPhi * cosPhi;
-        Txy[out] = (tPar - tPerp) * cosPhi * sinPhi;
-        bed[out] = bedVal;
-        invRho[out] = 1 / rhoVal;
-        damp[out] = dampVal;
+        const alpha = clamp01(Math.hypot(xx - yy, 2 * xy) / (xx + yy + 0.05));
+        const phi = 0.5 * Math.atan2(2 * xy, xx - yy);
+        const cosPhi = Math.cos(phi), sinPhi = Math.sin(phi);
+
+        if (cleavageMode) {
+          // Preserve uncracked ceramic interior stiffness; sever acoustic coupling ONLY across directional cleavage cuts
+          const perc = smoothstep(0.10, 0.50, c);
+          const bcxx = 0.35 * acxx + 0.65 * mcxx;
+          const bcyy = 0.35 * acyy + 0.65 * mcyy;
+          const bcxy = 0.35 * acxy + 0.65 * mcxy;
+          const crack = eigSym2x2(bcxx, bcyy, bcxy);
+
+          const cut1 = 1 - 0.96 * smoothstep(0.10, 0.72, crack.lMax);
+          const cut2 = 1 - 0.96 * smoothstep(0.10, 0.72, crack.lMin);
+          const cutMin = Math.min(cut1, cut2);
+
+          const baseBending = Math.min(0.026,
+            0.0008 + 0.024 * (0.25 * c + 0.75 * perc) * (0.65 + 0.65 * q));
+          const bending = baseBending * (0.18 + 0.82 * cutMin);
+
+          const meanT = Math.min(0.20,
+            0.006 + 0.185 * (0.25 * c + 0.75 * perc) * (0.70 + 0.52 * q));
+          const tPar = Math.min(0.23, meanT * (1 + 0.75 * alpha * Math.max(c, perc)));
+          const tPerp = Math.max(0.004, meanT * (1 - 0.55 * alpha * Math.max(c, perc)));
+
+          const tx0 = tPar * cosPhi * cosPhi + tPerp * sinPhi * sinPhi;
+          const ty0 = tPar * sinPhi * sinPhi + tPerp * cosPhi * cosPhi;
+          const txy0 = (tPar - tPerp) * cosPhi * sinPhi;
+
+          // Symmetric directional cut operator K = sqrt(cut1)*n*n^T + sqrt(cut2)*t*t^T
+          const k1 = Math.sqrt(cut1);
+          const k2 = Math.sqrt(cut2);
+          const nx = crack.nx, ny = crack.ny;
+          const kxx = k1 * nx * nx + k2 * ny * ny;
+          const kyy = k1 * ny * ny + k2 * nx * nx;
+          const kxy = (k1 - k2) * nx * ny;
+
+          const axx = kxx * tx0 + kxy * txy0;
+          const axy = kxx * txy0 + kxy * ty0;
+          const ayx = kxy * tx0 + kyy * txy0;
+          const ayy = kxy * txy0 + kyy * ty0;
+
+          Tx[out] = axx * kxx + axy * kxy;
+          Ty[out] = ayx * kxy + ayy * kyy;
+          Txy[out] = axx * kxy + axy * kyy;
+
+          const rhoVal = 1.0 + 0.45 * c * (1 - 0.50 * q) + 0.16 * m;
+          const intactDamp = 0.020 * (1 - perc) + (0.0014 - 0.0008 * q) * perc;
+          const dampVal = Math.min(0.026, intactDamp + 0.008 * crack.lMax * c);
+          const bedVal = 0.0009 + 0.0032 * perc * (0.30 + 0.70 * cutMin);
+
+          B[out] = bending;
+          bed[out] = bedVal;
+          invRho[out] = 1 / rhoVal;
+          damp[out] = dampVal;
+        } else {
+          const integrity = clamp01(c * (1 - 0.80 * d));
+          const perc = smoothstep(0.10, 0.50, integrity);
+          const bending = Math.min(0.028,
+            0.0008 + 0.026 * (0.25 * integrity + 0.75 * perc) * (0.65 + 0.65 * q) * (1 - 0.75 * d));
+          const meanT = Math.min(0.14,
+            0.008 + 0.125 * (0.30 * integrity + 0.70 * perc) * (0.70 + 0.55 * q) * (1 - 0.80 * d));
+          const tPar = Math.min(0.18, meanT * (1 + 0.85 * alpha * Math.max(integrity, perc)));
+          const tPerp = Math.max(0.003, meanT * (1 - 0.65 * alpha * Math.max(integrity, perc)));
+
+          const rhoVal = 1.0 + 0.50 * integrity * (1 - 0.55 * q) + 0.16 * m;
+          const intactDamp = 0.022 * (1 - perc) + (0.0014 - 0.0009 * q) * perc;
+          const dampVal = Math.min(0.055, intactDamp + 0.036 * d * c);
+          const bedVal = 0.0025 + 0.012 * perc * (1 - 0.50 * d);
+
+          B[out] = bending;
+          Tx[out] = tPar * cosPhi * cosPhi + tPerp * sinPhi * sinPhi;
+          Ty[out] = tPar * sinPhi * sinPhi + tPerp * cosPhi * cosPhi;
+          Txy[out] = (tPar - tPerp) * cosPhi * sinPhi;
+          bed[out] = bedVal;
+          invRho[out] = 1 / rhoVal;
+          damp[out] = dampVal;
+        }
       }
     }
     return { width: SW, height: SW, B, Tx, Ty, Txy, bed, invRho, damp };
@@ -479,6 +644,9 @@ export class TectonicCrustField {
       mineral: this.mineral.slice(),
       quench: this.quench.slice(),
       damage: this.damage.slice(),
+      cxx: this.cxx.slice(),
+      cyy: this.cyy.slice(),
+      cxy: this.cxy.slice(),
       strain: this.strain.slice(),
       slipFlash: this.slipFlash.slice(),
       vibFast: this.vibFast.slice(),
@@ -489,6 +657,15 @@ export class TectonicCrustField {
   }
 }
 
+function eigSym2x2(cxx, cyy, cxy) {
+  const halfTr = 0.5 * (cxx + cyy);
+  const diff = 0.5 * (cxx - cyy);
+  const rad = Math.hypot(diff, cxy);
+  const lMax = Math.max(0, halfTr + rad);
+  const lMin = Math.max(0, halfTr - rad);
+  const theta = rad > 1e-12 ? 0.5 * Math.atan2(2 * cxy, cxx - cyy) : 0;
+  return { lMax, lMin, nx: Math.cos(theta), ny: Math.sin(theta) };
+}
 function validPoint(p) { return p && Number.isFinite(p.x) && Number.isFinite(p.y); }
 function clamp01(v) { return Math.max(0, Math.min(1, v)); }
 function mix(a, b, t) { return a + (b - a) * t; }

@@ -193,18 +193,22 @@ function drawTectonicSnapshot(p, snapshot, renderer) {
     const img = updateCrustImage(p, renderer, tec, renderer.debugOptions.fractures);
     if (p.drawingContext) {
       p.drawingContext.imageSmoothingEnabled = true;
-      if ('imageSmoothingQuality' in p.drawingContext) p.drawingContext.imageSmoothingQuality = 'high';
     }
     p.image(img, 0, 0, width, height);
+    if (renderer.debugOptions.fractures && tec.cxx?.length && tec.cyy?.length && tec.cxy?.length) {
+      drawCleavageSeams(p, tec, width, height);
+    }
   }
 
   if (renderer.debugOptions.strain && tec?.strain?.length) {
     const sImg = updateStrainImage(p, renderer, tec);
+    if (p.drawingContext) p.drawingContext.imageSmoothingEnabled = true;
     p.image(sImg, 0, 0, width, height);
   }
 
   if (renderer.debugOptions.vibration && tec?.vibFast?.length && tec.solverGrid > 0) {
     const vImg = updateVibrationImage(p, renderer, tec);
+    if (p.drawingContext) p.drawingContext.imageSmoothingEnabled = true;
     p.image(vImg, 0, 0, width, height);
   }
 
@@ -252,16 +256,16 @@ function updateCrustImage(p, renderer, tec, showFractures) {
       px[o] = 0; px[o + 1] = 0; px[o + 2] = 0; px[o + 3] = 0;
       continue;
     }
-    const annealedR = 72, annealedG = 62, annealedB = 52;
-    const quenchedR = 38, quenchedG = 78, quenchedB = 112;
+    const annealedR = 44, annealedG = 48, annealedB = 56;
+    const quenchedR = 22, quenchedG = 68, quenchedB = 100;
     let r = annealedR + (quenchedR - annealedR) * q;
     let g = annealedG + (quenchedG - annealedG) * q;
     let b = annealedB + (quenchedB - annealedB) * q;
 
-    const fractureBlend = Math.min(1, d * 1.45) * Math.min(1, c * 2.2);
-    r += (214 - r) * fractureBlend;
-    g += (104 - g) * fractureBlend;
-    b += (54 - b) * fractureBlend;
+    const fractureBlend = Math.min(1, d * 1.1) * Math.min(1, c * 1.8);
+    r += (186 - r) * fractureBlend * 0.34;
+    g += (104 - g) * fractureBlend * 0.34;
+    b += (56 - b) * fractureBlend * 0.34;
 
     const flashBlend = Math.min(1, fl);
     r += (255 - r) * flashBlend;
@@ -271,10 +275,47 @@ function updateCrustImage(p, renderer, tec, showFractures) {
     px[o] = Math.round(r);
     px[o + 1] = Math.round(g);
     px[o + 2] = Math.round(b);
-    px[o + 3] = Math.min(238, Math.round(m * 30 + c * 182 + fractureBlend * 38 + flashBlend * 110));
+    px[o + 3] = Math.min(244, Math.round(Math.pow(Math.max(0, m), 0.72) * 160 + c * 95 + fractureBlend * 22 + flashBlend * 95));
   }
   img.updatePixels();
   return img;
+}
+
+function drawCleavageSeams(p, tec, width, height) {
+  const w = tec.width;
+  const h = tec.height;
+  const cellW = width / w;
+  const cellH = height / h;
+  const { cxx, cyy, cxy, mineral } = tec;
+  p.strokeCap(p.ROUND);
+  for (let y = 0; y < h; y += 1) {
+    const row = y * w;
+    for (let x = 0; x < w; x += 1) {
+      const idx = row + x;
+      const m = mineral[idx];
+      if (m < 0.12) continue;
+      const a = cxx[idx], b = cyy[idx], c = cxy[idx];
+      const halfTr = 0.5 * (a + b);
+      const rad = Math.hypot(0.5 * (a - b), c);
+      const lMax = halfTr + rad;
+      if (lMax <= 0.08) continue;
+      const theta = rad > 1e-12 ? 0.5 * Math.atan2(2 * c, a - b) : 0;
+      // Tangent along crack is orthogonal to normal (cos(theta), sin(theta))
+      const tx = -Math.sin(theta);
+      const ty = Math.cos(theta);
+      const cx = (x + 0.5) * cellW;
+      const cy = (y + 0.5) * cellH;
+      const span = Math.max(cellW, cellH) * 0.72 * Math.min(1.28, 0.56 + 0.75 * lMax);
+      const strength = Math.min(1, (lMax - 0.08) * 1.4);
+      const alpha = Math.min(250, Math.round(95 + 155 * strength));
+      p.stroke(196, 88, 38, Math.round(alpha * 0.42));
+      p.strokeWeight(Math.max(1.5, cellW * (0.22 + 0.18 * strength)));
+      p.line(cx - tx * span, cy - ty * span, cx + tx * span, cy + ty * span);
+      p.stroke(16, 18, 24, alpha);
+      p.strokeWeight(Math.max(0.9, cellW * (0.12 + 0.13 * strength)));
+      p.line(cx - tx * span, cy - ty * span, cx + tx * span, cy + ty * span);
+    }
+  }
 }
 
 function updateStrainImage(p, renderer, tec) {
@@ -289,15 +330,15 @@ function updateStrainImage(p, renderer, tec) {
   for (let i = 0; i < w * h; i += 1) {
     const s = strain[i];
     const o = i * 4;
-    if (s <= 0.03) {
+    if (s <= 0.14) {
       px[o] = 0; px[o + 1] = 0; px[o + 2] = 0; px[o + 3] = 0;
       continue;
     }
-    const t = Math.min(1, s * 2.2);
-    px[o] = 175;
-    px[o + 1] = 52;
-    px[o + 2] = 132;
-    px[o + 3] = Math.min(130, Math.round(t * 125));
+    const t = Math.min(1, (s - 0.14) * 2.0);
+    px[o] = 212;
+    px[o + 1] = 108;
+    px[o + 2] = 68;
+    px[o + 3] = Math.min(52, Math.round(t * 50));
   }
   img.updatePixels();
   return img;
@@ -316,14 +357,14 @@ function updateVibrationImage(p, renderer, tec) {
   for (let i = 0; i < w * h; i += 1) {
     const v = Math.max(fast[i] || 0, (slow?.[i] || 0) * 0.7);
     const o = i * 4;
-    if (v <= 0.025) {
+    if (v <= 0.055) {
       px[o] = 0; px[o + 1] = 0; px[o + 2] = 0; px[o + 3] = 0;
       continue;
     }
-    px[o] = 32;
-    px[o + 1] = 185;
-    px[o + 2] = 198;
-    px[o + 3] = Math.min(115, Math.round(v * 120));
+    px[o] = 40;
+    px[o + 1] = 192;
+    px[o + 2] = 204;
+    px[o + 3] = Math.min(72, Math.round((v - 0.055) * 82));
   }
   img.updatePixels();
   return img;

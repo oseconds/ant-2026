@@ -121,23 +121,103 @@ test('TectonicSolver velocity readout yields crisp mid-high resonant spectrum wi
   assert.ok(sintered.above120Share > 0.90, `Expected >90% energy above 120 Hz, got ${(sintered.above120Share * 100).toFixed(1)}%`);
 });
 
-test('TectonicController runs reflective bounded colony with zero boundary disappearance and deterministic state', async () => {
-  const c1 = new TectonicController({ random: makeRng(77) });
-  const c2 = new TectonicController({ random: makeRng(77) });
-  await c1.init();
-  await c2.init();
+test('TectonicController runs reflective bounded colony and open-exit colony deterministically', async () => {
+  const r1 = new TectonicController({ random: makeRng(77), state: { tectonic: { boundaryMode: 'reflective' } } });
+  const r2 = new TectonicController({ random: makeRng(77), state: { tectonic: { boundaryMode: 'reflective' } } });
+  await r1.init();
+  await r2.init();
   for (let t = 0; t < 1800; t++) { // 30 s
-    c1.tick(1 / 60);
-    c2.tick(1 / 60);
+    r1.tick(1 / 60);
+    r2.tick(1 / 60);
   }
-  const s1 = c1.getSnapshot(), s2 = c2.getSnapshot();
+  const s1 = r1.getSnapshot(), s2 = r2.getSnapshot();
   assert.equal(s1.agents.length, s2.agents.length);
   assert.ok(s1.agents.length >= 16, `Expected colony growth inside reflective basin, got ${s1.agents.length}`);
   assert.ok(s1.agents.every((a) => a.x >= 0.01 && a.x <= 0.99 && a.y >= 0.01 && a.y <= 0.99));
   assert.deepEqual(s1.analysis.tectonicStats, s2.analysis.tectonicStats);
   assert.equal(s1.vibration.nonFinite, 0);
-  await c1.destroy();
-  await c2.destroy();
+  await r1.destroy();
+  await r2.destroy();
+
+  const o1 = new TectonicController({ random: makeRng(77) });
+  await o1.init();
+  for (let t = 0; t < 1800; t++) o1.tick(1 / 60);
+  const so = o1.getSnapshot();
+  assert.equal(so.state.tectonic.boundaryMode, 'open');
+  assert.equal(so.state.tectonic.quakeAudioEnabled, false);
+  assert.ok(so.agents.length >= 14, `Expected active colony in open world, got ${so.agents.length}`);
+  assert.equal(so.vibration.nonFinite, 0);
+  await o1.destroy();
+});
+
+test('Directional cleavage cuts cross-crack tension cleanly and separates shard resonance under identical impulse', () => {
+  const buildField = (mode) => {
+    const f = new TectonicCrustField();
+    const W = f.width;
+    for (let y = 6; y < 74; y += 1) {
+      for (let x = 6; x < 74; x += 1) {
+        f.mineral[y * W + x] = 0.65;
+        f.quench[y * W + x] = 0.72;
+        f.compaction[y * W + x] = 0.70;
+      }
+    }
+    if (mode === 'shard-around-left') {
+      // Carve a closed shard containing the upper-left pickup (0.26, 0.30 -> grid ~21, 24)
+      for (let k = 14; k <= 28; k += 1) {
+        f.depositCleavage(18 * W + k, 0.95, 1, 0);
+        f.depositCleavage(32 * W + k, 0.95, 1, 0);
+      }
+      for (let k = 18; k <= 32; k += 1) {
+        f.depositCleavage(k * W + 14, 0.95, 0, 1);
+        f.depositCleavage(k * W + 28, 0.95, 0, 1);
+      }
+    } else if (mode === 'mid-wall') {
+      for (let k = 6; k < 74; k += 1) f.depositCleavage(k * W + 40, 0.95, 0, 1);
+    }
+    return f;
+  };
+
+  const fCut = buildField('shard-around-left');
+  const gCut = fCut.deriveMaterialGrid40();
+  // Verify orthogonal anisotropy on vertical crack wall at grid cell sx=7 (x=14), sy=12 (y=24)
+  const wallIdx = 12 * 40 + 7;
+  assert.ok(gCut.Tx[wallIdx] < gCut.Ty[wallIdx] * 0.25,
+    `Expected E-W Tx cut across N-S crack wall, got Tx=${gCut.Tx[wallIdx]} vs Ty=${gCut.Ty[wallIdx]}`);
+
+  const measureProbe = (field, strikePos) => {
+    const sv = new TectonicSolver();
+    sv.updateMaterial(field.deriveMaterialGrid40());
+    sv.applyFootStrike({ position: strikePos, strength: 0.048, footprintRadius: 0.013, hardness: 0.55 });
+    const n = 24000;
+    const L = new Float32Array(n), R = new Float32Array(n);
+    sv.processAudioFrames(48000, L, R);
+    assert.equal(sv.nonFinite, 0);
+    let eL = 0, eR = 0;
+    for (let i = 0; i < n; i += 1) { eL += L[i] * L[i]; eR += R[i] * R[i]; }
+    const M = 8192;
+    let eAll = 0, wfAll = 0, maxP = 0, peakHz = 0;
+    for (let k = 1; k < M / 2; k += 1) {
+      const freq = (k * 48000) / M;
+      if (freq > 4500) break;
+      let re = 0, im = 0;
+      const w = (2 * Math.PI * k) / M;
+      for (let t = 0; t < M; t += 1) { re += L[t] * Math.cos(w * t); im -= L[t] * Math.sin(w * t); }
+      const p = re * re + im * im;
+      eAll += p;
+      wfAll += p * freq;
+      if (p > maxP) { maxP = p; peakHz = freq; }
+    }
+    return { rmsL: Math.sqrt(eL / n), rmsR: Math.sqrt(eR / n), centroidHz: wfAll / (eAll + 1e-18), peakHz };
+  };
+
+  const uncut = measureProbe(buildField('uncut'), { x: 0.28, y: 0.34 });
+  const shard = measureProbe(fCut, { x: 0.28, y: 0.34 });
+  const wall = measureProbe(buildField('mid-wall'), { x: 0.30, y: 0.45 });
+
+  assert.ok(shard.centroidHz > uncut.centroidHz + 100 && shard.peakHz > uncut.peakHz + 200,
+    `Expected shard to shift resonant pitch up under identical impulse: uncut=${uncut.centroidHz.toFixed(1)}/${uncut.peakHz.toFixed(1)} Hz vs shard=${shard.centroidHz.toFixed(1)}/${shard.peakHz.toFixed(1)} Hz`);
+  assert.ok(shard.rmsL > uncut.rmsL * 1.35, `Expected trapped shard cavity gain on L: ${shard.rmsL} vs ${uncut.rmsL}`);
+  assert.ok(wall.rmsL > wall.rmsR * 1.6, `Expected cleavage wall to shadow R pickup: rmsL=${wall.rmsL} vs rmsR=${wall.rmsR}`);
 });
 
 test('TectonicSolver and tectonic-crust.worklet produce sample-identical stereo audio', () => {
@@ -233,6 +313,7 @@ test('TectonicRenderer draws snapshots without mutating frozen state', async () 
   const f = new TectonicCrustField();
   f.mineral[120] = 0.65;
   f.strain[120] = 0.35;
+  f.depositCleavage(120, 0.85, 1, 0);
   f.recentQuakes = [{ x: 0.5, y: 0.5, slip: 0.3, angle: 0.4 }];
   const snap = { agents: [], tectonic: f.getSnapshot(), pheromone: { width: 2, height: 2, values: new Float32Array(4) } };
   const before = structuredClone(snap.tectonic.stats);

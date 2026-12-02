@@ -63,10 +63,10 @@ export const demoDefinitions = {
     ]
   },
   antTectonic: {
-    label: 'ANT Tectonic', title: 'ANT · Piezo-Tectonic World (Pass 2)', Renderer: TectonicRenderer,
-    description: '반사형 순환 분지 위의 스틱-슬립 지진 연쇄, 진동 전염 각성, 압전 페로몬 탈착, 속도 미분 음향 출력(40×40@9kHz)을 결합한 자유 탐구 모델입니다.',
-    hint: '발걸음이 전단 응력을 축적해 연쇄 미소지진(쌍극자 균열음)을 일으키고, 강한 진동은 기존 페로몬 경로를 지워 군집을 새 영역으로 이동시킵니다.',
-    canvasDescription: '어두운 광물 지각 위에 보라색 변형 응력, 주황빛 단층 균열, 금빛 지진 섬광과 청록 진동장이 표시됩니다.',
+    label: 'ANT Cleavage', title: 'ANT · Cleavage Shards World (Pass 3)', Renderer: TectonicRenderer,
+    description: '열린 순환 영역 위의 방향성 균열 절단(2×2 텐서), 강성 공명 조각 분리, 균열 유도 보행, 압전 페로몬 탈착을 결합한 자유 탐구 모델입니다.',
+    hint: '지나간 응력 파열이 등방 진흙으로 뭉개지지 않고 영구 균열선을 새겨, 큰 지각을 작은 공명 조각들로 쪼개며 순수 발걸음 음색을 갈라놓습니다.',
+    canvasDescription: '짙은 광물 지각 위에 방향성 균열선(밝은 절단선), 보라색 응력, 금빛 파열 섬광과 청록 진동장이 표시됩니다.',
     audio: false,
     interaction: false,
     update: (controller, time) => controller.update(time),
