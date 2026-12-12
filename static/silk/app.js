@@ -101,6 +101,7 @@ function tool(scissors) {
 function focusMode(enabled) {
   document.body.classList.toggle('focus', enabled);
   $('exit').hidden = !enabled;
+  resize();
   (enabled ? $('exit') : $('focus')).focus({ preventScroll: true });
 }
 
@@ -195,7 +196,10 @@ $('volume').oninput = e => {
 $('running').onclick = () => pause(running);
 $('speed').onclick = () => setSpeed(speed === 1 ? 2 : speed === 2 ? 0.5 : 1);
 $('reset').onclick = () => start(world.seed);
-$('seed').onclick = () => start(1000 + Math.floor(Math.random() * 9000));
+$('seed').onclick = () => {
+  const next = 1000 + Math.floor(Math.random() * 9000);
+  start(next === world.seed ? 1000 + (next - 999) % 9000 : next);
+};
 $('finger').onclick = () => tool(false);
 $('scissors').onclick = () => tool(true);
 $('sleep').onclick = () => sleep(world.awake);
@@ -214,8 +218,7 @@ document.addEventListener('keydown', event => {
     focusMode(false);
     return;
   }
-  if (event.target instanceof HTMLInputElement ||
-      (event.code === 'Space' && event.target.matches('button:focus-visible'))) return;
+  if (event.code === 'Space' && event.target.matches('button:focus-visible, input:focus-visible')) return;
   if (event.code === 'KeyF') return focusMode(!document.body.classList.contains('focus'));
   const id = { Space: 'running', KeyA: 'sleep', KeyR: 'reset', Digit1: 'finger', Digit2: 'scissors' }[event.code];
   if (id) {
