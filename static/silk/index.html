@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>실의 숲 · ANT 실험</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Lab</h1>
+      <nav aria-label="실험 시작점">
+        <button id="reset">처음부터</button>
+        <button id="seed">다른 시드</button>
+        <button id="trap">5분 · 피로 끔</button>
+        <button id="release">5분 · 피로 켬</button>
+      </nav>
+    </header>
+    <hr>
+    <article>
+      <h2>실의 숲</h2>
+      <figure>
+        <div class="scene">
+          <canvas id="forest" aria-label="개미 열다섯 마리가 씨앗 사이를 실로 잇는 시뮬레이션"></canvas>
+          <button id="exit" hidden>돌아가기</button>
+        </div>
+        <figcaption>소리를 켜고 실을 쓸거나 씨앗을 눌러 보세요. 개미를 재워도 파동은 계속 흐릅니다.</figcaption>
+      </figure>
+      <div class="control">
+        <button id="audio" aria-pressed="false">소리 켜기</button>
+        <label for="volume">음량</label>
+        <input type="range" id="volume" min="0" max="100" value="70">
+        <output for="volume" id="level">70%</output>
+        <button id="focus">화면만 보기</button>
+      </div>
+      <div class="control">
+        <button id="running">일시정지</button>
+        <button id="speed" title="시간 배속">1×</button>
+        <button id="sleep" aria-pressed="false">개미 재우기</button>
+        <label><input type="radio" name="tool" id="finger" checked> 튕기기</label>
+        <label><input type="radio" name="tool" id="scissors"> 자르기</label>
+      </div>
+      <p class="readout"><span id="time">00:00</span> / 시드 <span id="number">2026</span> /
+        실 <span id="threads">0</span> / 파동 <span id="waves">0</span></p>
+      <p id="status" role="status"></p>
+      <fieldset>
+        <legend>실험 조건</legend>
+        <div class="control">
+          <label><input id="relay" type="checkbox" checked> 파동 전달</label>
+          <label><input id="listening" type="checkbox" checked> 개미의 진동 감지</label>
+          <label><input id="fatigue" type="checkbox" checked> 씨앗의 피로</label>
+        </div>
+        <p>위의 두 5분 버튼은 시드 2026에서 피로 조건만 바꿔 처음부터 계산합니다. ‘5분 · 피로 끔’에서 시작해 피로를 켜면 모여 있던 개미들이 어떻게 움직일까요?</p>
+      </fieldset>
+      <details>
+        <summary>관찰과 조작 방법</summary>
+        <p>주황색 점선은 개미가 걷고 있는 길입니다. 다음 씨앗에 닿으면 푸른 실이 생깁니다. 반복해서 이은 실은 굵어지고, 쓰이지 않은 실은 사라집니다.</p>
+        <p>실을 이을 때나 가로지를 때 짧은 소리가 납니다. 금빛 파동이 씨앗에 닿으면 씨앗이 울립니다. 파동 전달을 끄면 떨림이 다른 실로 건너가지 않습니다.</p>
+        <p>개미는 진동하는 씨앗 쪽으로 끌립니다. 피로가 켜져 있으면 오래 울린 씨앗에 주황색 고리가 생기고 개미가 그곳을 피하기 시작합니다. 소리를 꺼도 같은 일이 일어납니다.</p>
+        <p>‘개미 재우기’를 누르고 잠시 기다린 뒤, 씨앗 하나를 누르세요. 실을 잘라 길을 끊고 같은 씨앗을 다시 눌러 보세요. ‘처음부터’는 현재 시드와 조건을 유지합니다.</p>
+        <p>Space 재생·정지 / A 개미 재우기·깨우기 / 1 튕기기 / 2 자르기 / R 처음부터 / F 화면만 보기</p>
+      </details>
+    </article>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

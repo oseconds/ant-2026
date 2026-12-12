@@ -1,4 +1,4 @@
-import { along, clamp, HEIGHT, randomStream, WIDTH } from './world.js';
+import { along, clamp, tiredness, HEIGHT, randomStream, WIDTH } from './world.js';
 
 const { sin, cos, PI, exp } = Math, TAU = 2 * PI;
 function layer(w, h, scale = 2) {
@@ -95,7 +95,7 @@ function shell(p) {
 }
 
 function seed(g, p, now, fatigue, sprite) {
-  const tired = fatigue ? clamp((p.dose - 0.48) / 0.35) : 0;
+  const tired = fatigue ? tiredness(p) : 0;
   const radius = 74 * (1 + 0.024 * sin(now * 1.37 + p.phase) + p.heat * 0.08);
   g.save();
   g.globalAlpha = 1 - 0.48 * tired;
@@ -230,12 +230,14 @@ export function painter(canvas, world) {
       if (!paths.has(t)) paths.set(t, strand(t));
       silk(g, t, paths.get(t), now);
     }
+    g.setLineDash([1.5, 2.5]);
     for (const a of world.ants) {
       g.beginPath();
       for (const p of a.path) g.lineTo(p.x, p.y);
       g.lineTo(a.x, a.y);
-      line(g, '#ffa86266', 0.84);
+      line(g, world.awake ? '#ffa86293' : '#ffa86230', 0.86);
     }
+    g.setLineDash([]);
     for (const p of world.pods) seed(g, p, now, world.fatigue && world.listening, seeds[p.id]);
     for (const w of world.waves) wave(g, w, now);
     for (const r of world.rings) ripple(g, r, now);

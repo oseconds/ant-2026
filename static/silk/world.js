@@ -1,6 +1,9 @@
 // The slow, visible clock. All coordinates are in the same plane, including hit tests.
 export const WIDTH = 1200, HEIGHT = 720, HZ = 60;
 const TAU = Math.PI * 2;
+// Limit amplification of tiny cross-engine trigonometry differences in long replays.
+const round = x => Math.round(x * 1e8) / 1e8;
+export const tiredness = p => clamp((p.dose - 0.48) / 0.35);
 export const clamp = (x, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, x));
 export function randomStream(seed) {
   let state = seed >>> 0;
@@ -121,7 +124,7 @@ export class Forest {
       const x = p.x - a.x, y = p.y - a.y, d = Math.hypot(x, y);
       if (d > 310 || !d) continue;
       const heat = this.listening ? p.heat : 0;
-      const tired = this.fatigue && this.listening ? clamp((p.dose - 0.48) / 0.35) : 0;
+      const tired = this.fatigue && this.listening ? tiredness(p) : 0;
       const front = (x * dx + y * dy) / d;
       const pull = p === a.last ? -2 * clamp(1 - d / 94)
         : (0.45 + p.r / 42) * clamp(1 - d / 185) ** 1.3 * clamp(front + 0.72)
@@ -143,7 +146,7 @@ export class Forest {
     fx += 3 * (wall(a.x) - wall(WIDTH - a.x));
     fy += 3 * (wall(a.y) - wall(HEIGHT - a.y));
     a.wander = 0.954 * a.wander + 0.61 * (this.random() - 0.5);
-    a.turn += 0.1 * (clamp(5.6 * (dx * fy - dy * fx) + a.wander, -3.9, 3.9) - a.turn);
+    a.turn = round(a.turn + 0.1 * (clamp(5.6 * (dx * fy - dy * fx) + a.wander, -3.9, 3.9) - a.turn));
     a.theta += a.turn / HZ;
     a.recoil *= 0.95;
     const speed = a.speed * (1 - 0.11 * Math.abs(a.turn)) * (1 + a.recoil);
@@ -152,8 +155,8 @@ export class Forest {
     a.y += Math.sin(a.theta) * speed / HZ;
     if (a.x < 12 || a.x > WIDTH - 12) a.theta = Math.PI - a.theta;
     if (a.y < 12 || a.y > HEIGHT - 12) a.theta = -a.theta;
-    a.x = clamp(a.x, 12, WIDTH - 12);
-    a.y = clamp(a.y, 12, HEIGHT - 12);
+    a.x = round(clamp(a.x, 12, WIDTH - 12));
+    a.y = round(clamp(a.y, 12, HEIGHT - 12));
     a.stride += speed / HZ;
     a.since += 1 / HZ;
     for (const t of this.threads) {
@@ -200,7 +203,7 @@ export class Forest {
     t.life = Math.max(0.45, t.life - 2.4 * amp);
     const p = along(t, s);
     this.ring(p, at, amp, 'pluck');
-    this.onSound({ at, kind: 'silk', x: p.x, amp, u: s / t.length, hz: 154 * t.speed / t.length,
+    this.onSound({ at, kind: 'silk', x: p.x, y: p.y, amp, u: s / t.length, hz: 154 * t.speed / t.length,
       fibres: t.fibres, hop: 0 });
     for (const dir of [-1, 1]) this.launch(t, dir, s, at, amp * 0.84, 1);
   }
@@ -219,7 +222,7 @@ export class Forest {
     const exits = this.threads.filter(t => t !== source && (t.a === p || t.b === p) && t.life > 1);
     const load = exits.reduce((sum, t) => sum + t.fibres, 0);
     this.ring(p, at, amp * fresh, 'pod');
-    this.onSound({ at, kind: 'pod', x: p.x, hz: 4600 / (p.r + load * 0.84), amp: amp * fresh, hop });
+    this.onSound({ at, kind: 'pod', x: p.x, y: p.y, hz: 4600 / (p.r + load * 0.84), amp: amp * fresh, hop });
     if (!this.relay || hop >= 5) return;
     for (const t of exits) {
       const share = amp * 0.78 * Math.sqrt(t.fibres / load);
@@ -265,7 +268,7 @@ export class Forest {
     if (!cut) return this.pluck(t, s, 1, this.time);
     const p = along(t, s);
     this.ring(p, this.time, 1, 'cut');
-    this.onSound({ at: this.time, kind: 'cut', x: p.x, amp: 0.85, hz: 140 * t.speed / t.length, hop: 0 });
+    this.onSound({ at: this.time, kind: 'cut', x: p.x, y: p.y, amp: 0.85, hz: 140 * t.speed / t.length, hop: 0 });
     t.life = 0;
     this.threads = this.threads.filter(other => other !== t);
     this.waves = this.waves.filter(w => w.thread !== t);

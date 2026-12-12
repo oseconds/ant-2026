@@ -1,0 +1,28 @@
+/* Same page and native controls as the lab. The canvas has a 5:3 field. */
+:root { color-scheme: light; color: #222; background: #fff; font-size: 16px; line-height: 1.5; }
+body { margin: 0; }
+main { max-width: 56rem; margin: 2rem auto; padding: 0 1rem; }
+h1, h2 { line-height: 1.25; }
+h1 { margin: .4rem 0 .75rem; font-size: 1.15rem; font-weight: normal; }
+nav button { margin: 0 .5rem .5rem 0; }
+hr { border: 0; border-top: 1px solid #bbb; margin: 1.5rem 0; }
+figure { margin: 1rem 0; }
+.scene { width: 100%; max-width: max(640px, calc((100dvh - 350px) * 5 / 3)); aspect-ratio: 5 / 3; }
+canvas { display: block; touch-action: none; cursor: crosshair; }
+canvas.cutting { cursor: cell; }
+figcaption { margin-top: .5rem; font-size: .9rem; }
+.control { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .5rem 0; }
+input[type=range] { width: 10rem; max-width: 100%; }
+.readout, #status { margin: .25rem 0; color: #555; font-size: .9rem; font-variant-numeric: tabular-nums; }
+fieldset { min-width: 0; margin: 1.5rem 0; padding: .5rem 1rem 1rem; border: 1px solid #aaa; }
+fieldset p { margin: .5rem 0 0; font-size: .9rem; }
+summary { cursor: pointer; }
+.focus { overflow: hidden; }
+.focus .scene { position: fixed; inset: 0; z-index: 1; max-width: none; width: 100%; height: 100dvh; background: #041016; display: grid; place-items: center; }
+#exit { position: absolute; right: .5rem; top: .5rem; }
+@media(max-width: 540px) {
+  main { margin: 1rem auto; }
+  .scene { aspect-ratio: 3 / 5; max-width: min(100%, 64dvh); }
+  input[type=range] { width: 6rem; }
+  fieldset { padding: .5rem .75rem .75rem; }
+}
