@@ -30,6 +30,7 @@ export class Loam {
     this.hits = [];
     this.prints = [];
     this.returnFood = () => true;
+    this.sense = (ant, site) => site.tremor;
     const rand = randomStream(seed ^ 57327);
     // No flower coordinates. The initial seeds arrive in jaws at the margins.
     for (let j = 0; j < 15; j++) {
@@ -108,7 +109,7 @@ export class Loam {
       const front = clamp((u * x + v * y) / d + 0.73);
       const near = clamp(1 - d / 113);
       if (p) crowded += near;
-      let force = s.tremor * 0.85 * clamp(1 - d / 230);
+      let force = this.sense(a, s) * 0.85 * clamp(1 - d / 230);
       if (s === a.last && a.since < 6) force -= 1.95 * near;
       else if (a.cargo) force -= 0.78 * near * s.remains;
       else if (p) force += (0.23 + p.coat * 1.37 + p.nectar * 1.8 + p.fruit * 0.74)
@@ -165,7 +166,7 @@ export class Loam {
     const x = a.x - Math.sin(a.theta) * side, y = a.y + Math.cos(a.theta) * side;
     const soil = this.soil, i = cell(x, y);
     soil.stepOn(i, a.cargo ? 0.105 : 0.068);
-    this.prints.push({ at: this.time, x, y, side, theta: a.theta, i });
+    this.prints.push({ at: this.time, ant: a.id, x, y, side, theta: a.theta, i });
     const hard = soil.grain[i] * (1 - soil.water[i]) * (1 - soil.pores[i]);
     if (hard > 0.36) this.sound('step', { x, y }, (hard - 0.36) * speed / 58,
       { hz: 570 + hard * 880, wet: soil.water[i], ant: a.id });

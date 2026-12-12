@@ -1,5 +1,6 @@
 // Capture a deterministic take from the same painter and instrument as the page.
 // Run in the repository root. The close view uses only the two sites of seed 26.
+import { frameAt } from './lens.js';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { spawn } from 'node:child_process';
@@ -10,13 +11,17 @@ import { join, resolve } from 'node:path';
 
 const takes = {
   forest: { start: 0, end: 260 },
+  lineage: { start: 0, end: 360, follow: [9, 23, 42, 51, 71, 119] },
   journey: { start: 190, end: 222, sites: [51, 71], view: [410, 225, 600, 360] },
+  return: { start: 208, end: 216, masks: [0, 24, 30], sites: [51, 71], view: [400, 238, 600, 360] },
   pair: { start: 0, end: 8, pair: true },
   twins: { start: 74, end: 102, sites: [3, 18, 28], twins: true }
 };
 const name = process.argv[2] || 'forest';
-if (!Object.hasOwn(takes, name)) throw Error('Choose forest, journey, twins or pair');
+if (!Object.hasOwn(takes, name)) throw Error('Choose ' + Object.keys(takes).join(', '));
 const take = takes[name];
+if (take.follow) take.frames = Array.from({ length: take.end * 30 + 1 }, (_, i) => frameAt(i / 30));
+const trials = (take.masks ?? [0]).map(mask => ({ ...take, mask }));
 const dest = resolve(process.argv[3] || 'dist/loam');
 await mkdir(dest, { recursive: true });
 const out = join(dest, name + (take.pair ? '.wav' : '.mp4'));
@@ -34,18 +39,30 @@ try {
   }));
   await page.goto(server.resolvedUrls.local[0] + 'loam/take');
   await page.exposeFunction('pcm', async data => appendFile(file, Buffer.from(data, 'base64')));
-  await page.evaluate(async ({ start, end, sites, pair, twins }) => {
-    const { Loam } = await import('./world.js');
+  for (const trial of trials) await page.evaluate(async options => {
+    const { start, end, sites, pair, twins, follow, frames, mask, masks, view: crop } = options;
+    const { maskOneReturn } = mask ? await import('../experiments/loam/sense.js') : {};
+    const { Loam, WIDTH } = await import('./world.js');
     const { instrument } = await import('./sound.js');
     const rate = 48000, events = [];
     function replay(side) {
       const w = new Loam(2026, n => {
         if (pair) {
           if (n.kind === 'root' && n.site === 23 && Math.abs(n.open - 0.212) < 0.005) events.push(n);
+        } else if (follow) {
+          // The six addresses keep the same input level even when deserted.
+          // Retain distant events at low level. Only the mix sees this lens.
+          const [x, y, width, height] = frames[Math.round(n.at * 30)];
+          const u = (n.x - x) / width, v = (n.y - y) / height;
+          const off = Math.max(0, -u, u - 1, -v, v - 1);
+          const factor = follow.includes(n.site) ? 1 : 0.16 + 0.21 / (1 + 8 * off);
+          events.push({ ...n, x: WIDTH * Math.min(1, Math.max(0, u)), amp: n.amp * factor });
         } else if (n.at >= start - 7 && (!sites || sites.includes(n.site))) {
-          events.push(twins ? { ...n, side } : n);
+          if (masks) events.push({ ...n, x: WIDTH * Math.min(1, Math.max(0, (n.x - crop[0]) / crop[2])) });
+          else events.push(twins ? { ...n, side } : n);
         }
       });
+      if (mask) maskOneReturn(w, mask);
       if (side) w.returnFood = s => s.id !== 11;
       while (w.time < (pair ? 94 : end)) w.step();
     }
@@ -79,7 +96,7 @@ try {
         for (let i = 0; i < seconds * rate; i++) {
           const fade = Math.min(1, ((t - start) * rate + i) / 1200, ((end - t) * rate - i) / 12000);
           const j = i + rate * warm;
-          const value = twins ? (samples[j] + other[j]) * fade : samples[j] * fade * (pair || sites ? 2 : 1);
+          const value = twins ? (samples[j] + other[j]) * fade : samples[j] * fade * (pair || sites ? 2 : follow ? 1.45 : 1);
           if (!Number.isFinite(value) || Math.abs(value) > 1) throw Error('Invalid audio sample');
           view.setInt16(i * 4 + ch * 2, Math.round(value * 32767), true);
         }
@@ -89,7 +106,7 @@ try {
       await window.pcm(btoa(raw));
       console.log('audio through', t + seconds);
     }
-  }, take);
+  }, trial);
   if (take.pair) {
     const strip = await page.evaluate(async () => {
       const { Loam, WIDTH, HEIGHT } = await import('./world.js');
@@ -126,7 +143,8 @@ try {
       if (encoder.exitCode !== null) throw Error('Encoder stopped');
       if (!encoder.stdin.write(Buffer.from(data, 'base64'))) await once(encoder.stdin, 'drain');
     });
-    await page.evaluate(async ({ start, end, view, twins }) => {
+    for (const trial of trials) await page.evaluate(async ({ start, end, view, twins, frames, mask }) => {
+      const { maskOneReturn } = mask ? await import('../experiments/loam/sense.js') : {};
       const { Loam, WIDTH, HEIGHT, HZ } = await import('./world.js');
       const { painter } = await import('./draw.js');
       const c = document.createElement('canvas');
@@ -136,12 +154,14 @@ try {
       const scale = view || twins ? 2 : 1;
       const planes = Array.from({ length: twins ? 2 : 1 }, (_, side) => {
         const w = new Loam(2026);
+        if (mask) maskOneReturn(w, mask);
         if (side) w.returnFood = s => s.id !== 11;
         const plane = document.createElement('canvas');
         plane.width = WIDTH * scale;
         plane.height = HEIGHT * scale;
         while (w.time < start) w.step();
-        return { w, plane, draw: painter(plane, w) };
+        const lens = frames && (time => frames[Math.round(time * 30)]);
+        return { w, plane, draw: painter(plane, w, lens) };
       });
       while (planes[0].w.time < end) {
         for (const [side, { w, plane, draw }] of planes.entries()) {
@@ -156,7 +176,7 @@ try {
         }
         await window.frame(c.toDataURL('image/jpeg', 0.955).split(',')[1]);
       }
-    }, take);
+    }, trial);
   }
   encoder.stdin.end();
   const [code] = await done;

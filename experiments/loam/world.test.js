@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { Loam, HZ, WIDTH, HEIGHT, resonance } from '../../static/loam/world.js';
 import { cell, Soil } from '../../static/loam/soil.js';
 import { atTip, onRoot, touched } from '../../static/loam/root.js';
+import { maskOneReturn } from './sense.js';
+import { frameAt } from './lens.js';
 
 const near = (a, b, epsilon = 1e-6) => assert.ok(Math.abs(a - b) <= epsilon, a + ' != ' + b);
 const unit = n => assert.ok(n >= 0 && n <= 1);
@@ -131,4 +133,54 @@ test('a long take is bounded and count-preserving across transport and new gener
     if (t % 10 === 0) for (const field of [w.soil.water, w.soil.pores, w.soil.food]) field.forEach(unit);
   }
   assert.ok(inherited && carried);
+});
+
+test('the camera follows the seed, its daughter and the next seed without directing any walker', () => {
+  let id = 6;
+  const sites = [];
+  const w = new Loam(2026, undefined, (kind, w, ant, s, p) => {
+    if (kind === 'daughter' && p.parent === id) id = p.id;
+    if (kind === 'land' && p.id === id) sites.push(s.id);
+  });
+  const opening = [];
+  while (w.time < 360) {
+    const p = w.ants.find(a => a.cargo?.id === id)?.cargo ?? w.sites.find(s => s.seed?.id === id).seed;
+    const [x, y, width, height] = frameAt(w.time);
+    assert.ok(x >= 0 && y >= 0 && x + width <= WIDTH && y + height <= HEIGHT);
+    assert.ok(Math.abs((p.x - x) / width - 0.5) < 0.3 && Math.abs((p.y - y) / height - 0.5) < 0.3);
+    if (w.time === 220 || w.time === 315) opening.push([p.id, p.open]);
+    w.step();
+  }
+  assert.deepEqual(sites, [9, 23, 42, 51, 71, 119]);
+  assert.equal(id, 58);
+  assert.deepEqual(opening.map(([id]) => id), [26, 26]);
+  assert.ok(opening[0][1] < 0.03 && opening[1][1] > 0.72);
+});
+
+test('a brief change in one antenna response can remove two later contacts around the same high note', () => {
+  function run(ticks) {
+    const notes = [];
+    const w = new Loam(2026, n => {
+      if (n.at >= 209.4 && n.kind === 'root' && [51, 71].includes(n.site)) notes.push(n);
+    });
+    if (ticks) maskOneReturn(w, ticks);
+    advance(w, 213);
+    const feet = w.prints.filter(f => f.ant === 7 && f.at >= 210.8 && f.at < 211.8);
+    const site = w.sites.find(s => s.id === 51);
+    const gap = Math.min(...feet.map(f => Math.sqrt(touched(site, f.x, f.y, Infinity).distance2)));
+    return { notes, high: notes.find(n => n.site === 71), gap };
+  }
+  const a = run(0), b = run(24), c = run(30);
+  for (const other of [b, c]) {
+    assert.deepEqual(other.notes[0], a.notes[0]);
+    assert.equal(other.high.ant, 10);
+    near(other.high.at, a.high.at);
+    near(other.high.hz, a.high.hz);
+  }
+  const who = r => r.notes.filter(n => n.at > 211).map(n => n.ant);
+  assert.deepEqual(who(a), [7, 10, 7]);
+  assert.deepEqual(who(b), [10]);
+  assert.deepEqual(who(c), [7, 10]);
+  near(b.gap, 5.078, 0.001);
+  assert.ok(c.gap < 5);
 });

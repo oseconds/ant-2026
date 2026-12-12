@@ -307,9 +307,9 @@ function hit(g, h, now) {
   g.globalAlpha = 1;
 }
 
-export function painter(canvas, world) {
+export function painter(canvas, world, lens) {
   const g = canvas.getContext('2d', { alpha: false });
-  const scale = Math.max(canvas.width, canvas.height) >= 1800 ? 2 : 1;
+  const scale = lens || Math.max(canvas.width, canvas.height) >= 1800 ? 2 : 1;
   const drawBed = bed(world, scale), cache = new WeakMap(), retiredRoots = new WeakMap();
   const soil = layer(WIDTH * scale, HEIGHT * scale);
   soil.scale(scale, scale);
@@ -317,7 +317,11 @@ export function painter(canvas, world) {
   let revision = -1, removals = -1;
   return function paint(portrait = false) {
     g.resetTransform();
-    g.scale(canvas.width / (portrait ? HEIGHT : WIDTH), canvas.height / (portrait ? WIDTH : HEIGHT));
+    if (lens) {
+      const [x, y, w, h] = lens(world.time);
+      g.scale(canvas.width / w, canvas.height / h);
+      g.translate(-x, -y);
+    } else g.scale(canvas.width / (portrait ? HEIGHT : WIDTH), canvas.height / (portrait ? WIDTH : HEIGHT));
     if (portrait) {
       g.translate(HEIGHT, 0);
       g.rotate(PI / 2);

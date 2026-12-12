@@ -119,10 +119,10 @@ export function decay(site, soil, dt, feed) {
 }
 
 // Only the actual grown part of each primary root is excitable, including dead roots.
-export function touched(site, x, y) {
-  const r = site.reach + 5;
+export function touched(site, x, y, radius = 5) {
+  const r = site.reach + radius;
   if ((site.x - x) ** 2 + (site.y - y) ** 2 > r * r) return;
-  let best = 25, hit;
+  let best = radius * radius, hit;
   for (const arm of site.arms) {
     for (let j = 0; j < arm.points.length; j++) {
       const a = arm.points[j], b = arm.points[j + 1];
@@ -134,7 +134,7 @@ export function touched(site, x, y) {
       const gap = (u - d * dx) ** 2 + (v - d * dy) ** 2;
       if (gap < best) {
         best = gap;
-        hit = { arm, s: STEP * j + d, contact: 1 - gap / 25 };
+        hit = { arm, s: STEP * j + d, distance2: gap, contact: 1 - gap / (radius * radius) };
       }
     }
   }
