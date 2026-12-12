@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>실의 숲 · 꽃이 지나간 자리</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root { color-scheme: light; color: #222; background: white; font-size: 16px; line-height: 1.5; }
+    body { margin: 0; }
+    main { max-width: 56rem; margin: 2rem auto; padding: 0 1rem; }
+    h1, h2 { line-height: 1.25; }
+    h1 { margin: .4rem 0 .75rem; font-size: 1.15rem; font-weight: normal; }
+    hr { border: 0; border-top: 1px solid #bbb; margin: 1.5rem 0; }
+    figure { margin: 1rem 0; }
+    canvas { display: block; width: 100%; max-width: max(460px, calc((100svh - 240px)*5/3)); height: auto; aspect-ratio: 5/3; }
+    figcaption { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; margin-top: .65rem; font-size: .9rem; }
+    time, #note { color: #555; font-variant-numeric: tabular-nums; }
+    @media (max-width: 540px) and (orientation: portrait) {
+      main { margin: 1rem auto; }
+      hr { margin: .9rem 0; }
+      h2 { margin: .7rem 0; }
+      canvas { max-width: min(100%, max(260px, calc((100svh - 195px)*.6))); aspect-ratio: 3/5; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header><h1>Lab</h1></header>
+    <hr>
+    <article>
+      <h2>실의 숲 · 꽃이 지나간 자리</h2>
+      <figure>
+        <canvas id="forest" aria-label="개미가 씨앗을 옮깁니다. 발에 닿은 뿌리를 따라 진동이 돌아옵니다."></canvas>
+        <figcaption>
+          <button id="audio" aria-pressed="false">소리 켜기</button>
+          <time id="elapsed" datetime="PT0S">00:00</time>
+          <span id="note" role="status"></span>
+        </figcaption>
+      </figure>
+    </article>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
