@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { createServer } from 'vite';
+import { parse, join } from 'node:path';
+import { readFile } from 'node:fs/promises';
+
+const path = process.argv[2] || 'dist/silk-resonance.html';
+const { dir, name } = parse(path);
+const offline = await readFile(path, 'utf8');
+const group = await readFile(join(dir, name + '-colony.html'), 'utf8');
+const close = await readFile(join(dir, name + '-still.html'), 'utf8');
+const server = await createServer({ server: { host: '127.0.0.1', port: 5186 }, logLevel: 'error' });
+let browser;
+
+function trace() {
+  const a = window.stats = { sources: 0, peak: 0, gaps: 0, end: 0 };
+  const start = AudioBufferSourceNode.prototype.start;
+  AudioBufferSourceNode.prototype.start = function (at, ...args) {
+    const b = this.buffer;
+    if (b.sampleRate !== 24000 || b.numberOfChannels !== 2) throw Error('Unexpected audio format');
+    for (let j = 0; j < 2; j++) {
+      const data = b.getChannelData(j);
+      for (const x of data) a.peak = Math.max(a.peak, Math.abs(x));
+    }
+    if (a.end && Math.abs(a.end - at) > 1 / b.sampleRate) a.gaps++;
+    a.end = at + b.duration;
+    a.sources++;
+    return start.call(this, at, ...args);
+  };
+}
+
+try {
+  await server.listen();
+  browser = await chromium.launch({ executablePath: process.env.BROWSER_EXECUTABLE_PATH });
+  const cases = [
+    [1365, 910, false, 'forest'], [390, 844, true, 'forest'], [1000, 720, true, 'still'],
+    [1190, 865, false, 'colony'], [412, 890, true, 'colony']
+  ];
+  for (const [width, height, bundled, view] of cases) {
+    const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: width < 540 ? 2 : 1 });
+    const errors = [], requests = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    page.on('request', req => requests.push(req.url()));
+    page.on('requestfailed', req => errors.push(req.url()));
+    page.on('response', r => { if (r.status() >= 400) errors.push(r.url()); });
+    if (bundled) {
+      await page.context().setOffline(true);
+      await page.evaluate(trace);
+      await page.setContent(view === 'still' ? close : view === 'colony' ? group : offline);
+    } else {
+      await page.addInitScript(trace);
+      await page.goto(server.resolvedUrls.local[0] + 'understory/index.html?view=' + view + (view === 'forest' ? '&seed=317&study=string' : ''));
+    }
+    assert.equal(await page.title(), '실의 숲 · 공명');
+    await page.waitForSelector('#audio:enabled');
+    const offset = { forest: 0, still: 120, colony: 200 }[view];
+    const clock = () => page.evaluate(() => Number(document.querySelector('time').dateTime.slice(2, -1)));
+    assert.ok(Math.abs(await clock() - offset) <= 2);
+    const button = page.getByRole('button');
+    assert.equal(await button.count(), 1);
+    assert.equal(await page.evaluate(() => window.stats.sources), 0);
+    await button.click();
+    await page.waitForFunction(m => window.stats.sources && Number(document.querySelector('time').dateTime.slice(2, -1)) >= m + 6, offset);
+    assert.equal(await button.textContent(), '소리 끄기');
+    const data = await page.evaluate(() => window.stats);
+    assert.ok(data.peak > 0 && data.peak < 0.93);
+    const rect = await page.locator('canvas').boundingBox();
+    assert.ok(Math.abs(rect.width / rect.height - (width < 540 ? 3 / 5 : 5 / 3)) < 0.005);
+    assert.ok(rect.x >= 0 && rect.x + rect.width <= width + 1);
+    assert.ok((await button.boundingBox()).y < height);
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/lab-' + width + '.png' });
+    await button.click();
+    assert.equal(await button.textContent(), '소리 켜기');
+    const muted = await page.evaluate(() => window.stats.sources);
+    await page.setViewportSize({ width: 790, height: 480 });
+    await page.waitForFunction(m => Number(document.querySelector('time').dateTime.slice(2, -1)) >= m + 8, offset);
+    assert.equal(await page.evaluate(() => window.stats.sources), muted);
+    await button.click();
+    await page.waitForFunction(m => window.stats.sources > m + 5, muted);
+    assert.equal(await button.getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(errors, []);
+    if (bundled) assert.deepEqual(requests, []);
+    console.log(width, height, bundled ? 'offline' : 'vite', view, data);
+    await page.close();
+  }
+} finally {
+  await browser?.close();
+  await server.close();
+}
