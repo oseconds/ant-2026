@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>박편 · 접촉면</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      color-scheme: light;
+      color: #241d17;
+      background: #f6f3ec;
+      font-family: "Pretendard", "Noto Sans KR", system-ui, -apple-system, sans-serif;
+      font-size: 16px;
+      line-height: 1.5;
+    }
+    body { margin: 0; }
+    main { max-width: 58rem; margin: 1.8rem auto 2.4rem; padding: 0 1.1rem; }
+    header { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+    h1 { margin: .3rem 0 .65rem; font-size: 1.05rem; font-weight: 500; color: #4b3d30; }
+    .sub { font-size: .84rem; color: #7c6d5d; }
+    hr { border: 0; border-top: 1px solid #d7cfc2; margin: .8rem 0 1.25rem; }
+    h2 { margin: 0 0 .85rem; font-size: 1.22rem; font-weight: 500; }
+    figure { margin: 0; }
+    canvas {
+      display: block;
+      background: #e9e3d5;
+      width: 100%;
+      max-width: max(460px, calc((100svh - 230px) * 5 / 3));
+      height: auto;
+      aspect-ratio: 5 / 3;
+      box-shadow: 0 1px 14px rgba(52, 34, 18, .08);
+    }
+    figcaption {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: .6rem;
+      margin-top: .75rem;
+      font-size: .88rem;
+    }
+    button {
+      appearance: none;
+      border: 1px solid #bcae9b;
+      background: #fbf9f4;
+      color: #2c2219;
+      padding: .34rem .78rem;
+      border-radius: 2px;
+      font: inherit;
+      cursor: pointer;
+    }
+    button:hover { background: #f2ece0; }
+    button[aria-pressed="true"] { background: #3b2a1d; color: #f6efe2; border-color: #3b2a1d; }
+    time, #seed-tag, #note { color: #695a4c; font-variant-numeric: tabular-nums; }
+    #seed-tag::before { content: "·"; margin-right: .5rem; color: #b5a694; }
+    @media (max-width: 540px) and (orientation: portrait) {
+      main { margin: 1rem auto; }
+      canvas { max-width: min(100%, max(260px, calc((100svh - 195px) * .6))); aspect-ratio: 3 / 5; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Raw Slide Lab</h1>
+      <span class="sub">비조율 물리 도파관 · 꽃 피드백 · 기질 진동</span>
+    </header>
+    <hr>
+    <article>
+      <h2>박편 · 접촉면</h2>
+      <figure>
+        <canvas id="forest" aria-label="빛이 비치는 한지 박편 위로 개미들이 뿌리를 튕기거나 긁고, 씨앗을 두고 다투며, 가까운 꽃끼리 음향 피드백으로 떨리는 물리적 접촉면입니다."></canvas>
+        <figcaption>
+          <button id="audio" aria-pressed="false">소리 켜기</button>
+          <button id="reseed" type="button">새 시드</button>
+          <time id="elapsed" datetime="PT0S">00:00</time>
+          <span id="seed-tag"></span>
+          <span id="note" role="status"></span>
+        </figcaption>
+      </figure>
+    </article>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
