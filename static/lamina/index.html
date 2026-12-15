@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>실의 숲 · 박편 공명</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #ffffff;
+      --ink: #231e19;
+      --muted: #665d52;
+      --line: #d4cbb9;
+      --surface: #f7f3ea;
+      --brand: #6e351e;
+      --brand-soft: #efe5d5;
+      color: var(--ink);
+      background: var(--bg);
+      font-size: 16px;
+      line-height: 1.5;
+      font-family: "Pretendard Variable", "Pretendard", "Noto Sans KR", "Malgun Gothic", system-ui, -apple-system, sans-serif;
+    }
+    body { margin: 0; accent-color: var(--brand); }
+    main { max-width: 58rem; margin: 1.75rem auto 2.5rem; padding: 0 1rem; }
+    header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .5rem; }
+    h1 { margin: .2rem 0 .45rem; font-size: 1.05rem; font-weight: 500; color: var(--muted); letter-spacing: .02em; }
+    h2 { margin: .5rem 0 .75rem; font-size: 1.45rem; font-weight: 600; line-height: 1.25; letter-spacing: -.01em; }
+    .subtitle { margin: 0; font-size: .88rem; color: var(--muted); }
+    hr { border: 0; border-top: 1px solid #c9c0ae; margin: 1rem 0 1.25rem; }
+    figure { margin: 0; }
+    canvas {
+      display: block;
+      background: #e9e3d5;
+      width: 100%;
+      max-width: max(460px, calc((100svh - 290px) * 5 / 3));
+      height: auto;
+      aspect-ratio: 5 / 3;
+      border: 1px solid #dcd3c1;
+      border-radius: 2px;
+      cursor: crosshair;
+      touch-action: manipulation;
+      box-shadow: 0 1px 6px rgba(45, 32, 18, 0.06);
+    }
+    figcaption { margin-top: .75rem; display: flex; flex-direction: column; gap: .55rem; }
+    .bar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: .45rem .6rem;
+      font-size: .88rem;
+    }
+    button {
+      font: inherit;
+      font-size: .86rem;
+      color: var(--ink);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: .3rem .8rem;
+      cursor: pointer;
+      transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+    }
+    button:hover { background: var(--brand-soft); border-color: #b8a990; }
+    button:focus-visible, input[type="range"]:focus-visible {
+      outline: 2px solid var(--brand);
+      outline-offset: 2px;
+    }
+    button[aria-pressed="true"] {
+      background: var(--brand);
+      border-color: var(--brand);
+      color: #fdfaf3;
+    }
+    button.primary { font-weight: 600; padding: .32rem .95rem; }
+    .modes {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: .35rem;
+      align-items: center;
+      border: 0;
+      margin: 0;
+      padding: 0;
+    }
+    .modes legend {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .volume-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: .35rem;
+      color: var(--muted);
+      font-size: .82rem;
+    }
+    input[type="range"] { width: 5.5rem; vertical-align: middle; cursor: pointer; }
+    @supports not (accent-color: #6e351e) {
+      input[type="range"] { -webkit-appearance: none; appearance: none; background: transparent; }
+      input[type="range"]::-webkit-slider-runnable-track {
+        height: 6px; border-radius: 3px;
+        background: linear-gradient(to right, var(--brand) var(--progress, 85%), #d4cbb9 var(--progress, 85%));
+      }
+      input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none; appearance: none;
+        width: 14px; height: 14px; border-radius: 50%;
+        background: var(--brand); margin-top: -4px;
+      }
+    }
+    time, .meta { color: var(--muted); font-variant-numeric: tabular-nums; font-size: .86rem; }
+    .meta-sep { color: #b9ae9b; }
+    .caption-text {
+      margin: 0;
+      font-size: .83rem;
+      color: var(--muted);
+      line-height: 1.55;
+    }
+    .legend-dots {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: .55rem;
+      margin-left: .2rem;
+      font-size: .8rem;
+      color: #5b5247;
+    }
+    .dot-item { display: inline-flex; align-items: center; gap: .26rem; }
+    .swatch {
+      width: .58rem;
+      height: .58rem;
+      border-radius: 50%;
+      display: inline-block;
+      border: 1px solid rgba(35, 25, 16, 0.18);
+    }
+    #note { color: #8c371c; font-size: .84rem; }
+    @media (max-width: 540px) and (orientation: portrait) {
+      main { margin: 1rem auto 2rem; }
+      hr { margin: .8rem 0 1rem; }
+      h2 { font-size: 1.25rem; }
+      canvas { max-width: min(100%, max(260px, calc((100svh - 260px) * .6))); aspect-ratio: 3 / 5; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Lab · Generative Thin-Section Audio</h1>
+      <span class="subtitle">Lamina — 사중 물성 공명과 모세관 동조</span>
+    </header>
+    <hr>
+    <article>
+      <h2>실의 숲 · 박편 공명</h2>
+      <figure>
+        <canvas id="forest" aria-label="빛이 투과하는 식물 박편 위로 개미가 네 가지 물성의 씨앗과 꽃을 옮기며 뿌리와 수분층을 울립니다. 슬라이드를 클릭하면 이슬 방울이 떨어집니다."></canvas>
+        <figcaption>
+          <div class="bar">
+            <button id="audio" class="primary" type="button" aria-pressed="false">소리 켜기</button>
+            <label class="volume-wrap" for="volume">
+              <span>음량</span>
+              <input id="volume" type="range" min="0" max="100" value="85" aria-label="음량">
+            </label>
+            <time id="elapsed" datetime="PT0S">00:00</time>
+            <span class="meta-sep" aria-hidden="true">·</span>
+            <button id="pause" type="button" aria-pressed="false">일시정지</button>
+            <button id="zoom" type="button" aria-pressed="false">접사 확대</button>
+            <button id="seed-btn" type="button" title="시드 변경 (새로운 개미·토양 세계)">시드 2026</button>
+            <span id="note" role="status" aria-live="polite"></span>
+          </div>
+
+          <div class="bar">
+            <fieldset class="modes" id="modes">
+              <legend>청취 모드</legend>
+              <button type="button" data-mode="lamina" aria-pressed="true">박편 공명</button>
+              <button type="button" data-mode="vitreous" aria-pressed="false">유리 현</button>
+              <button type="button" data-mode="subsoil" aria-pressed="false">토양 맥</button>
+              <button type="button" data-mode="micro" aria-pressed="false">접사 청취</button>
+            </fieldset>
+          </div>
+
+          <p class="caption-text" id="mode-desc"></p>
+          <p class="caption-text">
+            슬라이드를 클릭하면 이슬 방울이 떨어져 가까운 뿌리를 울립니다.
+            <span class="legend-dots" aria-label="네 가지 공명 물성">
+              <span class="dot-item"><i class="swatch" style="background:#893521"></i>적토·목질</span>
+              <span class="dot-item"><i class="swatch" style="background:#60563b"></i>회녹·운모유리</span>
+              <span class="dot-item"><i class="swatch" style="background:#76483c"></i>자주·비단현</span>
+              <span class="dot-item"><i class="swatch" style="background:#92612b"></i>호박·송진종</span>
+            </span>
+          </p>
+        </figcaption>
+      </figure>
+    </article>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
