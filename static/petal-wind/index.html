@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>꽃잎바람 · Petal-Wind</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #1b1713;
+      color: #e6dac6;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .frame {
+      position: relative;
+      max-width: 96vw;
+      max-height: 88vh;
+      aspect-ratio: 1200 / 720;
+      box-shadow: 0 22px 64px rgba(0, 0, 0, 0.55);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      background: #e2d5bd;
+    }
+    .bar {
+      margin-top: 12px;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      font-size: 13px;
+      opacity: 0.88;
+    }
+    button {
+      appearance: none;
+      background: #2b241d;
+      color: #e8dcc8;
+      border: 1px solid #4d3f31;
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 12.5px;
+      cursor: pointer;
+      transition: background 140ms ease, border-color 140ms ease;
+    }
+    button:hover { background: #3b3127; border-color: #7d6750; }
+    button.active { background: #5a3524; border-color: #b47855; color: #fff5e6; }
+    #seed-label {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: #a99882;
+      margin-left: 6px;
+    }
+    body.headless { background: #000; }
+    body.headless .bar { display: none; }
+    body.headless .frame {
+      max-width: none;
+      max-height: none;
+      width: 1200px;
+      height: 720px;
+      box-shadow: none;
+      border-radius: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <canvas id="stage" width="1200" height="720"></canvas>
+  </div>
+  <div class="bar">
+    <button id="btn-sound" type="button">소리 켜기</button>
+    <button id="btn-lens" type="button">시점: 공명 혼합</button>
+    <button id="btn-seed" type="button">새 시드</button>
+    <span id="seed-label"></span>
+  </div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
