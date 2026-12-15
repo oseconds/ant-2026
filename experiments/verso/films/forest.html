@@ -1,0 +1,2558 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>실의 숲 · 뒷면</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root { color-scheme: light; color: #222; background: white; font-size: 16px; line-height: 1.5; }
+    body { margin: 0; }
+    main { max-width: 56rem; margin: 2rem auto; padding: 0 1rem; }
+    h1, h2 { line-height: 1.25; }
+    h1 { margin: .4rem 0 .75rem; font-size: 1.15rem; font-weight: normal; }
+    hr { border: 0; border-top: 1px solid #bbb; margin: 1.5rem 0; }
+    figure { margin: 1rem 0; }
+    canvas { display: block; background: #e9e3d5; width: 100%; max-width: max(460px, calc((100svh - 240px)*5/3)); height: auto; aspect-ratio: 5/3; }
+    figcaption { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; margin-top: .65rem; font-size: .9rem; }
+    time, #note { color: #555; font-variant-numeric: tabular-nums; }
+    @media (max-width: 540px) and (orientation: portrait) {
+      main { margin: 1rem auto; }
+      hr { margin: .9rem 0; }
+      h2 { margin: .7rem 0; }
+      canvas { max-width: min(100%, max(196px, calc((100svh - 195px)*.6))); aspect-ratio: 3/5; }
+    }
+    @media (orientation: landscape) and (max-height: 540px) {
+      main {
+        margin: 1rem auto;
+        max-width: min(62rem, calc((100svh - 2rem)*5/3 + 12.25rem));
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 11rem;
+        grid-template-rows: auto auto auto 1fr;
+        column-gap: 1.25rem;
+      }
+      article, figure { display: contents; }
+      canvas { grid-area: 1 / 1 / 5 / 2; max-width: none; }
+      header, hr, h2, figcaption { grid-column: 2; align-self: start; }
+      hr { margin: .35rem 0 .75rem; }
+      h2 { font-size: 1.15rem; margin: .25rem 0; word-break: keep-all; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header><h1>Lab</h1></header>
+    <hr>
+    <article>
+      <h2>실의 숲 · 뒷면</h2>
+      <figure>
+        <canvas id="forest" data-view="forest" aria-label="두 발 사이의 간격이 흙에 남습니다. 씨앗이 그 위를 스치면, 나중에 다른 개미가 밟은 뿌리가 앞뒤로 떨립니다."></canvas>
+        <figcaption>
+          <button id="audio" disabled aria-pressed="false">소리 켜기</button>
+          <time id="elapsed" datetime="PT0S">00:00</time>
+          <span id="note" role="status"></span>
+        </figcaption>
+      </figure>
+    </article>
+  </main>
+  <script type="text/plain" id="microphone">
+(function() {
+  "use strict";
+  const WIDTH = 1200, HEIGHT = 720, HZ = 60;
+  const clamp = (x, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, x));
+  function randomStream(seed) {
+    let state = seed >>> 0;
+    return () => {
+      state = Math.imul(state, 1664525) + 1013904223 >>> 0;
+      return state / 4294967296;
+    };
+  }
+  const FPS = HZ / 2;
+  const RATE = 48e3, BLOCK = RATE / FPS, tau = Math.PI * 2;
+  const pole = (hz) => 1 - Math.exp(-tau * hz / RATE);
+  function position(n, [x, y, w, h], rotated) {
+    const u = (n.x - x) / w, v = (n.y - y) / h;
+    const d = Math.hypot(1.3 * (u - 0.5), v - 0.5);
+    const near = 1 / (1 + (d / 0.61) ** 3.7);
+    const level = 5e-3 + 0.995 * near;
+    const pan = 0.5 + 0.84 * (clamp(rotated ? 1 - v : u) - 0.5);
+    const apparent = clamp(184 / Math.sqrt(w * h), 0.18, 1.25) ** 0.68;
+    return { near, pan, apparent, left: level * Math.cos(pan * tau / 4), right: level * Math.sin(pan * tau / 4) };
+  }
+  class Foot {
+    constructor(a) {
+      this.random = randomStream(a.id * 912787 ^ 7193673);
+      this.stride = a.stride;
+      this.gap = this.drag = this.wood = this.dust = this.air = this.felt = 0;
+      this.left = this.right = this.pressure = 0;
+      this.crack = this.grip = this.next = 0;
+      this.crossing = 0;
+    }
+    sound(a, pos, force, volume, l, r) {
+      const step = (a.stride - this.stride) / BLOCK;
+      const speed = clamp(RATE * step / 58);
+      const bear = (0.18 + 0.59 * a.hard + 0.28 * a.load) * speed;
+      const level = volume * bear * (0.6 + 0.36 * Math.abs(a.turn) + 0.36 * a.load);
+      const dl = (level * pos.left - this.left) / BLOCK, dr = (level * pos.right - this.right) / BLOCK;
+      const cutoff = pole(1520 + 6200 * a.hard + 1e3 * pos.near);
+      const roughness = 0.16 + 0.43 * a.hard + 0.18 * a.load;
+      this.pressure = Math.min(1.4, this.pressure + force);
+      for (let i = 0; i < BLOCK; i++) {
+        this.stride += step;
+        this.gap -= step;
+        if (this.gap <= 0) {
+          const span = this.random();
+          this.gap += 1e-3 + 0.086 * span ** 3;
+          this.drag += (this.random() - 0.5) * (0.046 + span ** 4);
+          this.crack = this.random() ** 2;
+          if (this.stride >= this.crossing) {
+            this.crossing = this.stride + 0.35 + this.random() ** 2 * 4.9;
+            this.next = this.random() ** 3;
+          }
+        }
+        this.drag *= 0.94;
+        this.dust += 0.6 * (this.crack * (this.random() - 0.5) - this.dust);
+        const scrape = this.drag + this.dust * roughness;
+        this.wood += 0.026 * (scrape - this.wood);
+        this.air += cutoff * (scrape - this.air);
+        this.felt += 0.151 * (this.air - this.felt);
+        this.grip += 23e-4 * (this.next - this.grip);
+        const grip = (0.69 + 0.31 * Math.sin(tau * this.stride / 5)) * this.grip;
+        const grain = this.felt - this.wood + (this.air - this.felt) * (0.4 + a.hard);
+        this.left += dl;
+        this.right += dr;
+        const sample = (0.052 + 1.27 * grip + 1.67 * this.pressure) * grain;
+        l[i] += sample * this.left;
+        r[i] += sample * this.right;
+        this.pressure *= 0.9994;
+      }
+      this.stride = a.stride;
+    }
+  }
+  function allpass(count, feedback) {
+    let i = 0;
+    const line = new Float64Array(count);
+    return (input) => {
+      const out = line[i] - feedback * input;
+      line[i] = input + feedback * out;
+      if (++i === count) i = 0;
+      return out;
+    };
+  }
+  const prime = [1693, 1901, 2237, 2437, 2819, 3167, 3673, 4099];
+  const pattern = [1, 1, -1, 1, -1, -1, 1, 1];
+  class Room {
+    constructor(seconds) {
+      this.lines = prime.map((n) => new Float64Array(n + 24));
+      this.time = 0;
+      this.index = new Uint16Array(8);
+      this.drift = new Float64Array(8);
+      this.change = new Float64Array(8);
+      this.keep = prime.map((n) => 1e-3 ** (n / (RATE * seconds)));
+      this.loss = prime.map((_, i) => pole(3e3 + 252 * i));
+      this.ground = new Float64Array(8);
+      this.tone = new Float64Array(8);
+      this.taps = new Float64Array(8);
+      this.a = allpass(331, 0.69);
+      this.b = allpass(691, -0.58);
+      this.c = allpass(977, 0.61);
+      this.d = allpass(241, 0.67);
+      this.e = allpass(577, -0.64);
+      this.f = allpass(1087, 0.57);
+    }
+    mix(l, r, blotsL, blotsR, amount) {
+      const { index, drift, change, lines, tone, ground, taps: t, keep, loss } = this;
+      this.time += BLOCK / RATE;
+      for (let j = 0; j < 8; j++) {
+        const offset = 11 + 7 * Math.sin(this.time * tau * (0.083 + 0.024 * j) + j * 1.17);
+        change[j] = (offset - drift[j]) / BLOCK;
+      }
+      const floor = pole(31);
+      for (let i = 0; i < BLOCK; i++) {
+        const a = this.c(this.b(this.a(l[i] + 1.23 * blotsL[i])));
+        const b = this.f(this.e(this.d(r[i] + 1.23 * blotsR[i])));
+        for (let j = 0; j < 8; j++) {
+          const line = lines[j];
+          drift[j] += change[j];
+          const whole = Math.floor(drift[j]);
+          let k = index[j] + whole;
+          if (k >= line.length) k -= line.length;
+          const next = k + 1 === line.length ? 0 : k + 1;
+          const z = line[k] + (drift[j] - whole) * (line[next] - line[k]);
+          tone[j] += loss[j] * (z - tone[j]);
+          ground[j] += floor * (tone[j] - ground[j]);
+          t[j] = tone[j] - ground[j];
+        }
+        l[i] += blotsL[i] + amount * (0.29 * a + 0.67 * (t[0] - t[2] - t[5] + t[6]));
+        r[i] += blotsR[i] + amount * (0.29 * b + 0.67 * (t[1] + t[3] - t[4] - t[7]));
+        for (let stride = 1; stride < 8; stride *= 2) {
+          for (let j = 0; j < 8; j++) {
+            if (j & stride) continue;
+            const x = t[j], y = t[j + stride];
+            t[j] = x + y;
+            t[j + stride] = x - y;
+          }
+        }
+        for (let j = 0; j < 8; j++) {
+          const input = (j & 1 ? a : b) * pattern[j] * 0.5;
+          lines[j][index[j]] = input + keep[j] * t[j] * Math.SQRT1_2 * 0.5;
+          if (++index[j] === lines[j].length) index[j] = 0;
+        }
+      }
+    }
+  }
+  const band = [
+    // relative frequency, bandwidth (Hz), weight
+    [0.73, 25, 0.22],
+    [1, 1.08, 0.66],
+    [1.009, 1.66, 0.36],
+    [1.984, 2.5, 0.4],
+    [3.02, 9, 0.18],
+    [4.71, 14, 0.245],
+    [7.9, 52, 0.17],
+    [11.57, 150, 0.148],
+    [16.5, 285, 0.088]
+  ];
+  const frequency = (n) => 159 * (clamp(n.hz, 65, 425) / 160) ** 0.61;
+  class Surface {
+    constructor(n) {
+      const rng = this.random = randomStream(n.key ^ 1638750743);
+      this.pitch = frequency(n);
+      this.modes = band.map(([r, bw, level], j) => ({
+        ratio: r * (1 + (rng() - 0.5) * (j < 3 ? 2e-3 : 0.11)),
+        bw,
+        level,
+        x: 0,
+        y: 0
+      }));
+      this.left = this.right = this.front = this.back = 0;
+      this.press = this.moving = 0;
+      this.go = 0;
+      const rough = randomStream(n.key ^ 8143418);
+      this.ridge = Float32Array.from({ length: 4096 }, () => (rough() - 0.5) * (0.3 + 2 * rough() ** 5));
+      this.previous = this.ridge[0];
+      this.spacing = 1220 + 420 * rough();
+      for (const m of this.modes) m.side = (rough() * 2 - 1) * Math.min(0.56, m.ratio * 0.21);
+      this.grip = this.fast = this.slow = this.moist = 0;
+    }
+    render(n, face, reverse, left, right, l, r, rough, felt, motion, side) {
+      const wet = n.wet;
+      const a = pole(510 + 830 * (1 - wet));
+      const b = pole(1800 + 3150 * (1 - wet));
+      const breadth = 0.61 + 0.52 * wet + (n.carrier ? 1.1 : 0.64 * (1 - n.open));
+      const dl = (left - this.left) / BLOCK, dr = (right - this.right) / BLOCK;
+      const df = (face - this.front) / BLOCK, db = (reverse - this.back) / BLOCK;
+      this.pitch += (frequency(n) - this.pitch) * (n.carrier ? 0.019 : 0.048);
+      const drag = 1 / (RATE * (0.018 + 0.029 * wet));
+      const scale = this.spacing;
+      const random = this.random;
+      let x = this.front, y = this.back;
+      for (let i = 0; i < BLOCK; i++) {
+        x += df;
+        y += db;
+        const z = random() * 2 - 1;
+        this.grip += 31e-5 * (z - this.grip);
+        this.press += drag * (x - y - this.press);
+        const travel = drag * (this.press - this.moving);
+        this.moving += travel;
+        const velocity = Math.abs(travel);
+        const speed = Math.min(1, 9800 * velocity);
+        const brush = travel > 0 ? 1 : 0.58;
+        const grainX = this.moving * scale;
+        const k = Math.floor(grainX);
+        const u = grainX - k, ridge = this.ridge;
+        const here = ridge[k & 4095] + u * u * (3 - 2 * u) * (ridge[k + 1 & 4095] - ridge[k & 4095]);
+        const scrape = here - this.previous;
+        this.previous = here;
+        const stress = z * (0.57 + 18 * this.grip);
+        this.go += 15e-4 * (speed - this.go);
+        this.fast += b * (stress - this.fast);
+        this.slow += a * (stress - this.slow);
+        this.moist += 0.26 * (scrape - this.moist);
+        const grain = this.fast - 0.53 * this.slow;
+        const slip = scrape - this.moist;
+        const moving = 0.57 + 0.51 * this.go;
+        rough[i] = moving * (grain * x + this.slow * y * 0.32) + slip * 0.72 * brush;
+        felt[i] = moving * (this.fast * x + 1.12 * this.slow * y) + this.moist * 0.28;
+        motion[i] = rough[i] * 0.36;
+        side[i] = 0;
+      }
+      const pitch = this.pitch * (1 + clamp(0.015 * (x - y) + 0.19 * this.grip, -0.035, 0.035));
+      for (const m of this.modes) {
+        const phi = tau * pitch * m.ratio / RATE;
+        const loss = Math.exp(-Math.PI * m.bw * breadth / RATE);
+        const c = Math.cos(phi) * loss, s = Math.sin(phi) * loss;
+        const gain = Math.sqrt(1 - loss * loss) * m.level;
+        const input = m.ratio < 3 ? felt : rough;
+        let u = m.x, v = m.y;
+        for (let i = 0; i < BLOCK; i++) {
+          const t = c * u - s * v + input[i] * gain;
+          v = s * u + c * v;
+          u = t;
+          motion[i] += v;
+          side[i] += m.side * v;
+        }
+        m.x = u;
+        m.y = v;
+      }
+      for (let i = 0; i < BLOCK; i++) {
+        this.left += dl;
+        this.right += dr;
+        l[i] += (motion[i] - side[i]) * this.left;
+        r[i] += (motion[i] + side[i]) * this.right;
+      }
+      this.left = left;
+      this.right = right;
+      this.front = face;
+      this.back = reverse;
+    }
+  }
+  const full = [0, 0, WIDTH, HEIGHT];
+  const block = () => new Float32Array(BLOCK);
+  function faces(n) {
+    const v = n.film;
+    if (!v) return [n.front, 0];
+    return [(1 - v.depth) * v.front + Math.max(0, v.strain), Math.max(0, -v.strain)];
+  }
+  class Ear {
+    constructor({ solo, feet = 0.49, room = 0.275, ground = 0.395, skin = 1.44, gain = 5.55 } = {}) {
+      this.solo = solo;
+      this.mix = { feet, room, ground, skin, gain };
+      this.room = new Room(2.25);
+      this.coats = /* @__PURE__ */ new Map();
+      this.feet = /* @__PURE__ */ new Map();
+      this.rough = block();
+      this.felt = block();
+      this.motion = block();
+      this.side = block();
+      this.blank = block();
+      this.gain = this.hush = 0;
+      this.dcL = this.dcR = 0;
+    }
+    render(f, view = full, rotated = false) {
+      const l = block(), r = block();
+      const { mix, solo } = this;
+      const voices = [];
+      let contact = 0;
+      for (const n of f.bodies.values()) {
+        if (solo && n.key !== solo) continue;
+        const pos = position(n, view, rotated);
+        const d = n.film?.depth ?? 0;
+        contact = Math.max(contact, d * pos.near);
+        if (pos.near < 2e-3 || n.empty && n.remains < 0.1) continue;
+        voices.push({ n, pos, d });
+      }
+      this.hush += (contact - this.hush) * 0.086;
+      const field = solo ? 0 : 1 / (1 + 2.15 * this.hush);
+      if (field && mix.feet) for (const a of f.ants) {
+        if (!this.feet.has(a.id)) this.feet.set(a.id, new Foot(a));
+        this.feet.get(a.id).sound(a, position(a, view, rotated), 0, field * mix.feet, l, r);
+      }
+      if (!solo && f.drops) for (const drop of f.drops) {
+        const { event: e, bound, mobile, liquid, age } = drop;
+        if (!e.link?.gone) continue;
+        const pos = position(e, view, rotated);
+        if (pos.near < 0.012) continue;
+        const front = e.amp * (mobile * liquid + 0.28 * bound) * Math.min(1, age * 14, 11 - age);
+        const n = {
+          key: -1e9 - drop.key,
+          wet: e.wet,
+          hz: e.string * (1.16 - 0.15 * bound),
+          front,
+          open: 0.6,
+          paper: true
+        };
+        voices.push({ n, pos, d: 0 });
+      }
+      const active = /* @__PURE__ */ new Set();
+      for (const { n, pos, d } of voices) {
+        const [face, back] = faces(n);
+        const bare = n.empty ? 0.33 * n.remains : 1;
+        const weight = solo ? 1 : n.paper ? 0.89 * field : (1 - d) * mix.ground * field * bare + d ** 2 * mix.skin;
+        const level = weight * (0.21 + 0.79 * pos.near ** 2);
+        const { key } = n;
+        if (!this.coats.has(key)) {
+          if (n.front + back < 1e-3) continue;
+          this.coats.set(key, { speaker: new Surface(n) });
+        }
+        const voice = this.coats.get(key);
+        voice.n = n;
+        active.add(key);
+        voice.speaker.render(
+          n,
+          face,
+          back,
+          level * pos.left,
+          level * pos.right,
+          l,
+          r,
+          this.rough,
+          this.felt,
+          this.motion,
+          this.side
+        );
+      }
+      for (const [key, { n, speaker }] of this.coats) {
+        if (active.has(key)) continue;
+        speaker.render(n, 0, 0, 0, 0, l, r, this.rough, this.felt, this.motion, this.side);
+        this.coats.delete(key);
+      }
+      this.room.mix(l, r, this.blank, this.blank, mix.room);
+      const goal = mix.gain / (1 + view[2] * view[3] / 121e3) ** 0.36;
+      for (let i = 0; i < BLOCK; i++) {
+        this.gain += 5e-4 * (goal - this.gain);
+        this.dcL += 52e-4 * (l[i] - this.dcL);
+        this.dcR += 52e-4 * (r[i] - this.dcR);
+        l[i] = 0.95 * Math.tanh(this.gain * (l[i] - this.dcL));
+        r[i] = 0.95 * Math.tanh(this.gain * (r[i] - this.dcR));
+      }
+      return [l, r];
+    }
+  }
+  const ear = new Ear();
+  self.onmessage = ({ data: { frame, view, rotated } }) => {
+    const [l, r] = ear.render(frame, view, rotated);
+    self.postMessage({ tick: frame.tick, l, r }, [l.buffer, r.buffer]);
+  };
+})();
+</script>
+  <script>
+(function() {
+  "use strict";
+  const WIDTH = 1200, HEIGHT = 720, HZ = 60;
+  const clamp = (x, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, x));
+  function randomStream(seed2) {
+    let state = seed2 >>> 0;
+    return () => {
+      state = Math.imul(state, 1664525) + 1013904223 >>> 0;
+      return state / 4294967296;
+    };
+  }
+  const CELL = 12, NX = WIDTH / CELL, NY = HEIGHT / CELL;
+  const N$1 = NX * NY;
+  const field = () => new Float32Array(N$1);
+  const cell = (x, y) => clamp(Math.floor(y / CELL), 0, NY - 1) * NX + clamp(Math.floor(x / CELL), 0, NX - 1);
+  class Soil {
+    constructor(seed2) {
+      this.water = field();
+      this.next = field();
+      this.pores = field();
+      this.food = field();
+      this.grain = field();
+      this.shade = field();
+      this.front = field();
+      this.back = field();
+      const rand = randomStream(seed2 ^ 34658);
+      const phases = Array.from({ length: 7 }, () => rand() * Math.PI * 2);
+      const [a, b, c, d, e, f, g] = phases;
+      for (let i = 0; i < N$1; i++) {
+        const x = i % NX, y = Math.floor(i / NX);
+        const u = x * 0.114 + 0.87 * Math.sin(y * 0.172 + a);
+        const v = y * 0.156 + 0.71 * Math.cos(x * 0.21 + b);
+        const h = clamp(0.49 + 0.21 * Math.cos(u + v + c) + 0.16 * Math.sin(u - v + d) + 0.11 * Math.cos(u * 2 + v * 1.72 + e) + 0.16 * (rand() - 0.5));
+        this.grain[i] = h;
+        this.front[i] = u * 0.53 - v * 0.37 + f;
+        this.back[i] = v * 0.63 + u * 0.36 + g;
+        this.water[i] = clamp(0.12 + 0.52 * h + 0.2 * Math.sin(this.front[i]) + 0.09 * Math.cos(this.back[i]));
+        this.food[i] = 0.11 + 0.37 * h + 0.12 * rand();
+      }
+    }
+    // A foot stirs the surface. A path can wet faster in a shower AND dry
+    // more quickly afterwards. It never permanently increments fertility.
+    stepOn(i, weight) {
+      this.pores[i] += weight * (1 - this.pores[i]);
+    }
+    advance(time, dt) {
+      const { water, next, grain: grain2, pores, food, front, back, shade: shade2 } = this;
+      for (let i = 0; i < N$1; i++) {
+        const x = i % NX, w = water[i], h = grain2[i], p = pores[i];
+        const neighbours = water[x ? i - 1 : i] + water[x < NX - 1 ? i + 1 : i] + water[i >= NX ? i - NX : i] + water[i < N$1 - NX ? i + NX : i];
+        const rain = clamp(0.32 + 0.46 * Math.sin(front[i] - time * 0.087) + 0.27 * Math.cos(back[i] + time * 0.063));
+        const soak = (0.055 + 0.064 * h + 0.095 * p) * rain * (1 - w);
+        const loss = w * (0.027 + 0.02 * (1 - h) + 0.057 * p) / (1 + 2.5 * shade2[i]);
+        next[i] = clamp(w + dt * (soak - loss + 0.072 * (neighbours - 4 * w)));
+        pores[i] *= 1 - 0.028 * dt;
+        food[i] += dt * (0.16 + h * 0.45 - food[i]) * 9e-3;
+        shade2[i] = 0;
+      }
+      this.next = water;
+      this.water = next;
+    }
+  }
+  const TAU$2 = Math.PI * 2;
+  const STEP = 10;
+  const atTip = (arm, point = arm.points.at(-1)) => ({
+    x: point.x + arm.dx * arm.part,
+    y: point.y + arm.dy * arm.part
+  });
+  function onRoot(arm, s) {
+    const j = Math.floor(s / STEP);
+    const a = arm.points[j], b = arm.points[j + 1];
+    const t = s - STEP * j;
+    if (!b) return { x: a.x + arm.dx * t, y: a.y + arm.dy * t };
+    return { x: a.x + (b.x - a.x) * t / STEP, y: a.y + (b.y - a.y) * t / STEP };
+  }
+  function settle(seed2, id, at, salt) {
+    const rand = randomStream(salt ^ Math.imul(id, 519337));
+    const { x, y } = seed2;
+    const arms = [];
+    const n = 5 + Math.floor(rand() * 4);
+    for (let j = 0; j < n; j++) {
+      const theta = seed2.phase + TAU$2 * (j + 0.52 * rand()) / n;
+      arms.push({
+        points: [{ x, y }],
+        theta,
+        dx: Math.cos(theta),
+        dy: Math.sin(theta),
+        part: 0,
+        length: 0,
+        limit: 78 + rand() * 94,
+        speed: 0.75 + 0.8 * rand()
+      });
+    }
+    return {
+      id,
+      seed: seed2,
+      x,
+      y,
+      arms,
+      rand,
+      at,
+      reach: 0,
+      anchor: 0,
+      remains: 1,
+      last: -100,
+      tremor: 0,
+      retired: null,
+      mark: null
+    };
+  }
+  function steer(arm, site, soil) {
+    const { x, y } = arm.points.at(-1);
+    let best = -Infinity, next = arm.theta;
+    for (let j = -2; j <= 2; j++) {
+      const theta = arm.theta + 0.33 * j;
+      const u = x + 17 * Math.cos(theta), v = y + 17 * Math.sin(theta);
+      const i = cell(u, v);
+      const inside = Math.min(u, v, WIDTH - u, HEIGHT - v);
+      const score = soil.water[i] + 0.52 * soil.food[i] + 0.17 * soil.pores[i] + 0.17 * site.rand() - 0.022 * j * j + Math.min(0, inside - 6) * 0.1;
+      if (score > best) {
+        best = score;
+        next = theta;
+      }
+    }
+    arm.theta = next;
+    arm.dx = Math.cos(next);
+    arm.dy = Math.sin(next);
+  }
+  function grow(site, soil, dt) {
+    const p = site.seed, core = cell(p.x, p.y), n = site.arms.length;
+    let moisture = 0, nutrient = 0, root = 0;
+    for (const a of site.arms) {
+      const tip = atTip(a), i = cell(tip.x, tip.y);
+      const w2 = soil.water[i], food = soil.food[i];
+      moisture += w2 / n;
+      nutrient += food / n;
+      const intake = (0.2 + 0.8 * p.crown) * (0.6 + p.open);
+      soil.water[i] *= 1 - dt * 0.036 * intake;
+      soil.food[i] *= 1 - dt * 0.028 * intake;
+      const speed = a.speed * (0.53 + 4.9 * w2 + food) * (0.26 + 1.72 * p.water);
+      const change = dt * speed * (1 - a.length / a.limit);
+      a.length += change;
+      a.part += change;
+      if (a.part >= STEP) {
+        a.part -= STEP;
+        const pt = a.points.at(-1);
+        a.points.push({ x: pt.x + STEP * a.dx, y: pt.y + STEP * a.dy });
+        steer(a, site, soil);
+      }
+      site.reach = Math.max(site.reach, a.length);
+      root += a.length / a.limit / n;
+    }
+    site.anchor = root;
+    const w = (1 - root) * soil.water[core] + root * moisture;
+    const mineral = (1 - root) * soil.food[core] + root * nutrient;
+    const uptake = (0.132 + 0.17 * root) * w * (1 - p.water);
+    p.water = clamp(p.water + dt * (uptake - p.water * (0.041 + 0.105 * p.open + 0.032 * p.crown)));
+    soil.water[core] = clamp(soil.water[core] - dt * (1 - root) * uptake * 0.37);
+    p.coat *= 1 - dt * 0.038;
+    const supply = p.water * (0.4 + 1.36 * mineral) * (0.11 + 1.82 * root);
+    p.crown = clamp(p.crown + dt * (0.085 * supply * (1 - p.crown) - 0.027 * p.crown * (1 - p.water) ** 6));
+    const pressure = 1 / (1 + Math.exp(18 * (0.437 - p.water)));
+    p.open += dt * (p.crown * pressure - p.open) / 3.6;
+    p.nectar = clamp(p.nectar + dt * (0.19 * p.open * (1 - p.nectar) - 0.018 * p.nectar));
+    p.fruit = clamp(p.fruit + dt * 0.054 * p.crown * p.open * (1 - p.fruit));
+    soil.shade[core] += p.open;
+    for (const side of [-1, 1]) {
+      soil.shade[cell(p.x + 12 * side, p.y)] += p.open * 0.65;
+      soil.shade[cell(p.x, p.y + 12 * side)] += p.open * 0.65;
+    }
+  }
+  function retire(site, at, fruit) {
+    site.retired = at;
+    site.mark = fruit ? { ...site.seed, fruit: 0 } : null;
+    site.seed = null;
+  }
+  function decay$1(site, soil, dt, feed) {
+    const loss = site.remains * dt * (0.036 - 0.015 * site.anchor);
+    site.remains -= loss;
+    if (site.mark) {
+      site.mark.open *= 1 - dt * 0.12;
+      site.mark.water *= 1 - dt * 0.072;
+      site.mark.crown *= 1 - dt * 0.048;
+    }
+    if (!feed) return;
+    const release = loss * site.anchor;
+    const core = cell(site.x, site.y);
+    soil.food[core] = clamp(soil.food[core] + release * 0.68);
+    for (const arm of site.arms) {
+      const p = atTip(arm), i = cell(p.x, p.y);
+      soil.food[i] = clamp(soil.food[i] + release * 0.31);
+    }
+  }
+  function touched(site, x, y, radius = 5) {
+    const r = site.reach + radius;
+    if ((site.x - x) ** 2 + (site.y - y) ** 2 > r * r) return;
+    let best = radius * radius, hit;
+    for (const arm of site.arms) {
+      for (let j = 0; j < arm.points.length; j++) {
+        const a = arm.points[j], b = arm.points[j + 1];
+        const len = b ? STEP : arm.part;
+        const dx = b ? (b.x - a.x) / STEP : arm.dx;
+        const dy = b ? (b.y - a.y) / STEP : arm.dy;
+        const u = x - a.x, v = y - a.y;
+        const d = clamp(u * dx + v * dy, 0, len);
+        const gap = (u - d * dx) ** 2 + (v - d * dy) ** 2;
+        if (gap < best) {
+          best = gap;
+          hit = { arm, s: STEP * j + d, distance2: gap, contact: 1 - gap / (radius * radius) };
+        }
+      }
+    }
+    return hit;
+  }
+  const TAU$1 = Math.PI * 2;
+  const round = (x) => Math.round(x * 1e8) / 1e8;
+  const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+  const wall = (d) => clamp((80 - d) / 70) ** 2;
+  function resonance(site, water) {
+    const p = site.seed;
+    const span = site.arms.reduce((s, a) => s + a.length, 0) / site.arms.length;
+    const mass = p ? (p.size / 43) ** 2 * (10 + 12 * p.water + 14 * p.crown + 17 * p.open + 6 * p.fruit) : 0;
+    const load = (p ? 10 : 20) + 0.42 * span + mass + 8 * water;
+    return {
+      hz: 10600 / load,
+      damp: p ? 0.29 + 0.66 * p.open + 0.22 * site.anchor : 0.15 * site.remains,
+      open: p?.open ?? 0,
+      wet: water,
+      anchor: site.anchor,
+      empty: !p
+    };
+  }
+  class Loam {
+    constructor(seed2 = 2026, onSound = () => {
+    }, onChange = () => {
+    }) {
+      this.seed = seed2;
+      this.soil = new Soil(seed2);
+      this.onSound = onSound;
+      this.onChange = onChange;
+      this.tick = this.siteId = this.seedId = 0;
+      this.ants = [];
+      this.sites = [];
+      this.pulses = [];
+      this.hits = [];
+      this.prints = [];
+      this.returnFood = () => true;
+      this.sense = (ant, site) => site.tremor;
+      const rand = randomStream(seed2 ^ 57327);
+      for (let j = 0; j < 15; j++) {
+        const side = j % 4, u = 0.08 + rand() * 0.84, edge = 21 + rand() * 47;
+        const a = {
+          id: j + 1,
+          x: side === 0 ? edge : side === 2 ? WIDTH - edge : WIDTH * u,
+          y: side === 1 ? edge : side === 3 ? HEIGHT - edge : HEIGHT * u,
+          theta: side * TAU$1 / 4 + (rand() - 0.5) * 1.54,
+          turn: 0,
+          drift: 0,
+          rand: randomStream(seed2 ^ 7891 + 81173 * j),
+          size: 0.87 + 0.3 * rand(),
+          stride: rand() * 5,
+          speed: 48 + 21 * rand(),
+          step: 0,
+          distance: 0,
+          crumbs: 0,
+          load: 165 + 215 * rand(),
+          last: null,
+          since: 0,
+          startle: 0,
+          cargo: this.seedling(null)
+        };
+        this.jaws(a);
+        this.ants.push(a);
+      }
+    }
+    get time() {
+      return this.tick / HZ;
+    }
+    seedling(parent) {
+      const id = ++this.seedId, rand = randomStream(this.seed ^ Math.imul(id, 680721));
+      return {
+        id,
+        parent: parent?.id ?? null,
+        generation: parent ? parent.generation + 1 : 0,
+        phase: rand() * TAU$1,
+        size: 34 + 18 * rand(),
+        petals: 6 + Math.floor(rand() * 6),
+        water: 0.08 + 0.35 * (parent?.water ?? 0),
+        crown: 0,
+        open: 0,
+        coat: 1,
+        fruit: 0,
+        nectar: 0
+      };
+    }
+    jaws(a) {
+      a.cargo.x = a.x + 12.7 * a.size * Math.cos(a.theta);
+      a.cargo.y = a.y + 12.7 * a.size * Math.sin(a.theta);
+    }
+    step() {
+      this.tick++;
+      const now = this.time;
+      if (this.tick % 12 === 0) {
+        this.prints = this.prints.filter((print2) => now - print2.at < 24);
+        for (const site of this.sites) {
+          if (site.seed) grow(site, this.soil, 12 / HZ);
+          else decay$1(site, this.soil, 12 / HZ, this.returnFood(site));
+        }
+        this.sites = this.sites.filter((s) => s.remains > 0.025 || now - s.last < 2);
+        this.soil.advance(now, 12 / HZ);
+      }
+      for (const site of this.sites) site.tremor *= 0.967;
+      while (this.hits.length && now - this.hits[0].at > 1.7) this.hits.shift();
+      this.pulses = this.pulses.filter((p) => {
+        if (now < p.end) return true;
+        const site = p.site;
+        const body = resonance(site, this.soil.water[cell(site.x, site.y)]);
+        const amp = p.amp * (site.seed ? 1 : 0.83 * site.remains);
+        site.tremor += amp * (1 - Math.min(site.tremor, 1));
+        this.sound("root", site, amp, { ...body, at: p.end, site: site.id, ant: p.ant, s: p.s });
+        return false;
+      });
+      for (const a of this.ants) this.walk(a);
+    }
+    sound(kind, pos, amp, data) {
+      const note2 = { kind, x: pos.x, y: pos.y, at: this.time, amp, ...data };
+      if (kind !== "step") this.hits.push(note2);
+      this.onSound(note2);
+    }
+    walk(a) {
+      const { water, pores } = this.soil;
+      const x = Math.cos(a.theta), y = Math.sin(a.theta);
+      const antenna = (side) => {
+        const i2 = cell(a.x + x * 21 - y * side, a.y + y * 21 + x * side);
+        return 0.55 * pores[i2] - 1.7 * (water[i2] - 0.45) ** 2;
+      };
+      let fx = 2.7 * (wall(a.x) - wall(WIDTH - a.x));
+      let fy = 2.7 * (wall(a.y) - wall(HEIGHT - a.y));
+      let crowded = 0;
+      for (const s of this.sites) {
+        const d2 = dist2(a, s);
+        if (d2 > 230 ** 2 || !d2) continue;
+        const p = s.seed, u = s.x - a.x, v = s.y - a.y, d = Math.sqrt(d2);
+        const front = clamp((u * x + v * y) / d + 0.73);
+        const near = clamp(1 - d / 113);
+        if (p) crowded += near;
+        let force = this.sense(a, s) * 0.85 * clamp(1 - d / 230);
+        if (s === a.last && a.since < 6) force -= 1.95 * near;
+        else if (a.cargo) force -= 0.78 * near * s.remains;
+        else if (p) force += (0.23 + p.coat * 1.37 + p.nectar * 1.8 + p.fruit * 0.74) * front * clamp(1 - d / 181) ** 1.45;
+        fx += force * u / d;
+        fy += force * v / d;
+      }
+      for (const other of this.ants) {
+        const d2 = dist2(a, other);
+        if (a === other || d2 > 34 ** 2) continue;
+        const force = (1 - d2 / 34 ** 2) * 17 / (d2 + 7);
+        fx += (a.x - other.x) * force;
+        fy += (a.y - other.y) * force;
+      }
+      a.drift = a.drift * 0.95 + 0.73 * (a.rand() - 0.5);
+      const steer2 = 4.5 * (x * fy - y * fx + antenna(10) - antenna(-10)) + a.drift;
+      a.turn = round(a.turn + 0.11 * (clamp(steer2, -4, 4) - a.turn));
+      a.theta += a.turn / HZ;
+      a.startle *= 0.93;
+      const i = cell(a.x, a.y);
+      const speed = a.speed * (1 + 0.13 * pores[i] - 0.25 * water[i] + a.startle) * (a.cargo ? 0.82 : 1) * (1 - 0.09 * Math.abs(a.turn));
+      a.x = round(a.x + speed / HZ * Math.cos(a.theta));
+      a.y = round(a.y + speed / HZ * Math.sin(a.theta));
+      if (a.x < 18 || a.x > WIDTH - 18) a.theta = Math.PI - a.theta;
+      if (a.y < 18 || a.y > HEIGHT - 18) a.theta = -a.theta;
+      a.x = clamp(a.x, 18, WIDTH - 18);
+      a.y = clamp(a.y, 18, HEIGHT - 18);
+      a.stride += speed / HZ;
+      a.distance += speed / HZ;
+      a.since += 1 / HZ;
+      if (a.stride >= (a.step + 1) * 5) this.foot(a, ++a.step, speed);
+      if (a.cargo) {
+        this.jaws(a);
+        a.cargo.water *= 0.9992;
+        a.cargo.open += (a.cargo.crown * a.cargo.water ** 2 - a.cargo.open) / (HZ * 3.6);
+        const removed = 14e-4 * a.cargo.coat;
+        a.cargo.coat -= removed;
+        a.crumbs += removed * 0.33;
+        const shelter = clamp(Math.min(a.x, WIDTH - a.x, a.y, HEIGHT - a.y) / 95);
+        const release = (a.distance / a.load) ** 3 * (0.31 + water[i] + pores[i]) * shelter / (1 + 8 * crowded);
+        if (a.rand() < release / HZ) this.drop(a);
+      } else {
+        for (const s of this.sites) {
+          if (!s.seed || s === a.last && a.since < 5 || dist2(a, s) > (15 + 6 * s.seed.open) ** 2) continue;
+          this.visit(a, s);
+          break;
+        }
+      }
+    }
+    foot(a, j, speed) {
+      const side = j % 2 ? 4 : -4;
+      const x = a.x - Math.sin(a.theta) * side, y = a.y + Math.cos(a.theta) * side;
+      const soil = this.soil, i = cell(x, y);
+      soil.stepOn(i, a.cargo ? 0.105 : 0.068);
+      this.prints.push({ at: this.time, ant: a.id, x, y, side, theta: a.theta, i });
+      const hard = soil.grain[i] * (1 - soil.water[i]) * (1 - soil.pores[i]);
+      if (hard > 0.36) this.sound(
+        "step",
+        { x, y },
+        (hard - 0.36) * speed / 58,
+        { hz: 570 + hard * 880, wet: soil.water[i], ant: a.id }
+      );
+      for (const site of this.sites) {
+        if (this.time - site.last < 0.82 || site.remains < 0.055) continue;
+        const hit = touched(site, x, y);
+        if (!hit || hit.arm.length < 1e-3) continue;
+        site.last = this.time;
+        const amp = (0.27 + 0.48 * hit.contact) * hit.arm.length / (hit.arm.length + 4) * clamp(speed / 50, 0.4, 1.2);
+        const wet = soil.water[i];
+        const end = this.time + hit.s / (151 + 92 * wet + 55 * site.anchor);
+        this.pulses.push({ ...hit, site, at: this.time, amp, end, ant: a.id });
+        this.sound(
+          "fibre",
+          onRoot(hit.arm, hit.s),
+          amp * site.remains,
+          { hz: 12300 / (22 + hit.arm.length), wet, s: hit.s, ant: a.id, site: site.id }
+        );
+        a.startle += amp * 0.14 * site.remains;
+      }
+    }
+    drop(a) {
+      const p = a.cargo, s = settle(p, ++this.siteId, this.time, this.seed);
+      this.sites.push(s);
+      const i = cell(s.x, s.y);
+      this.soil.food[i] = clamp(this.soil.food[i] + a.crumbs);
+      a.crumbs = 0;
+      a.cargo = null;
+      a.since = 0;
+      a.last = s;
+      this.sound("land", s, 0.72, { ...resonance(s, this.soil.water[i]), site: s.id, ant: a.id });
+      this.onChange("land", this, a, s, p);
+    }
+    visit(a, s) {
+      const p = s.seed;
+      a.last = s;
+      a.since = 0;
+      const fruit = a.rand() < p.fruit ** 3;
+      const lift = a.rand() < (0.27 + 0.86 * p.coat) * (1 - s.anchor) ** 5;
+      p.nectar *= 0.18;
+      const i = cell(s.x, s.y);
+      this.soil.food[i] = clamp(this.soil.food[i] + p.coat * 0.2 * 0.33);
+      p.coat *= 0.8;
+      if (!fruit && !lift) return;
+      a.cargo = fruit ? this.seedling(p) : p;
+      a.distance = 0;
+      a.load = 153 + 196 * a.rand();
+      this.sound(
+        "tear",
+        s,
+        0.55 + 0.31 * s.anchor,
+        { ...resonance(s, this.soil.water[cell(s.x, s.y)]), site: s.id, ant: a.id }
+      );
+      retire(s, this.time, fruit);
+      this.onChange(fruit ? "daughter" : "lift", this, a, s, a.cargo);
+      this.jaws(a);
+    }
+  }
+  function timeline(bed) {
+    const world2 = bed.world;
+    const queue = [];
+    const arms = /* @__PURE__ */ new WeakMap();
+    function branch(arm) {
+      let copy = arms.get(arm);
+      if (copy?.length !== arm.length) {
+        copy = { ...arm, points: arm.points.slice(), origin: arm };
+        arms.set(arm, copy);
+      }
+      return copy;
+    }
+    function image() {
+      const { seed: seed2, tick, time, soil, ants, sites, prints, pulses } = world2;
+      return {
+        seed: seed2,
+        tick,
+        time,
+        pulses,
+        prints: prints.slice(),
+        soil: { grain: soil.grain, water: soil.water.slice(), food: soil.food.slice(), pores: soil.pores.slice() },
+        ants: ants.map((a) => ({ ...a, cargo: a.cargo && { ...a.cargo } })),
+        sites: sites.map((s) => ({
+          ...s,
+          arms: s.arms.map(branch),
+          seed: s.seed && { ...s.seed },
+          mark: s.mark && { ...s.mark }
+        }))
+      };
+    }
+    const view2 = image();
+    function ahead(ticks) {
+      while (world2.tick < view2.tick + ticks) {
+        const sound = bed.step();
+        queue.push({ image: image(), sound });
+      }
+      return queue;
+    }
+    function advance(ticks) {
+      const frames = ahead(ticks);
+      Object.assign(view2, frames[ticks / 2 - 1].image);
+      frames.splice(0, ticks / 2);
+    }
+    return { view: view2, advance, ahead };
+  }
+  const FPS = HZ / 2;
+  const REACH = 90;
+  const square = (x) => x * x;
+  const decay = (life) => Math.exp(-1 / (life * FPS));
+  const response = (heard) => 0.72 * heard / (0.055 + heard);
+  const siteKey = (s) => s.seed ? s.seed.id : -s.id;
+  function seams(sites) {
+    const at = /* @__PURE__ */ new Map(), pairs = /* @__PURE__ */ new Map();
+    for (const s of sites) {
+      const cells = /* @__PURE__ */ new Set();
+      for (const a of s.arms) for (const p of a.points) cells.add(cell(p.x, p.y));
+      for (const index of cells) {
+        const neighbours = at.get(index) ?? [];
+        for (const other of neighbours) {
+          const id = other + "/" + s.id;
+          let pair = pairs.get(id);
+          if (!pair) pairs.set(id, pair = { a: other, b: s.id, cells: 0 });
+          pair.cells++;
+        }
+        neighbours.push(s.id);
+        at.set(index, neighbours);
+      }
+    }
+    return Array.from(pairs.values());
+  }
+  function exchange(edges, nodes) {
+    for (const { a, b, k } of edges) {
+      a.degree += k;
+      b.degree += k;
+    }
+    for (const e of edges) {
+      const { a, b, k } = e;
+      const d = e.flux = (a.energy - b.energy) * k / Math.max(FPS, a.degree, b.degree);
+      if (d > 0) {
+        a.sent += d;
+        b.got += d;
+      } else {
+        b.sent -= d;
+        a.got -= d;
+      }
+    }
+    for (const n of nodes) {
+      const retained = Math.max(0, n.energy - n.sent);
+      n.shared = (n.energy ? n.shared * retained / n.energy : 0) + n.got;
+      n.energy = retained + n.got;
+    }
+  }
+  class Bed {
+    constructor(seed2 = 2026, { feedback = false, reach = REACH, soil = true, cut } = {}) {
+      this.world = new Loam(seed2);
+      this.pending = [];
+      this.world.onSound = (n) => this.pending.push(n);
+      this.sites = /* @__PURE__ */ new Map();
+      this.bodies = /* @__PURE__ */ new Map();
+      this.reach = reach;
+      this.soil = soil;
+      this.cut = cut;
+      if (feedback) this.world.sense = (ant, site) => {
+        const heard = this.sites.get(site.id)?.shared ?? 0;
+        return site.tremor + response(heard);
+      };
+    }
+    step() {
+      const w = this.world;
+      w.step();
+      w.step();
+      const notes = this.pending;
+      this.pending = [];
+      const { water, grain: grain2, pores } = w.soil;
+      const bodies = /* @__PURE__ */ new Map(), sites = /* @__PURE__ */ new Map(), seeds = [], edges = [];
+      const moving = w.ants.filter((a) => a.cargo);
+      const opening = /* @__PURE__ */ new Map();
+      for (const s of w.sites) {
+        if (s.seed || this.sites.get(s.id)?.key < 0) continue;
+        const before = this.sites.get(s.id);
+        if (!before) continue;
+        const carried = moving.find((a) => a.cargo.id === before.key || a.cargo.parent === before.key);
+        const fraction = !carried ? 0 : s.mark ? 0.2 : 0.48;
+        opening.set(-s.id, { from: before, fraction: 1 - fraction });
+        if (carried) opening.set(carried.cargo.id, { from: before, fraction });
+      }
+      function node(key, x, y, previous2, state, life, site, carrier) {
+        const part = opening.get(key);
+        const old = part?.from ?? previous2;
+        const keep = decay(life) * (part?.fraction ?? 1);
+        const n = {
+          key,
+          x,
+          y,
+          site,
+          carrier,
+          ...state,
+          energy: (old?.energy ?? 0) * keep,
+          shared: (old?.shared ?? 0) * keep,
+          degree: 0,
+          sent: 0,
+          got: 0,
+          split: part?.from.key,
+          fraction: part?.fraction
+        };
+        bodies.set(key, n);
+        if (site) sites.set(site, n);
+        if (key > 0) seeds.push(n);
+        return n;
+      }
+      for (const s of w.sites) {
+        const k = siteKey(s), info = resonance(s, water[cell(s.x, s.y)]);
+        info.remains = s.remains;
+        node(k, s.x, s.y, this.bodies.get(k), info, s.seed ? 1.6 + 1.9 * info.open : 0.45 + 1.2 * s.remains, s.id);
+      }
+      for (const a of moving) {
+        const p = a.cargo, old = this.bodies.get(p.id);
+        const wet = water[cell(p.x, p.y)];
+        const info = {
+          wet,
+          hz: 12200 / (p.size * (1 + 0.64 * p.water + p.crown)),
+          damp: 0.32,
+          open: p.open,
+          anchor: 0,
+          remains: 1,
+          empty: false
+        };
+        const n = node(p.id, p.x, p.y, old, info, 1.15, null, a.id);
+        n.foot = a.step;
+        if (old?.carrier && old.foot !== a.step) n.energy += 15e-4 * (1 - wet);
+      }
+      for (const note2 of notes) {
+        const n = sites.get(note2.site);
+        if (!n) continue;
+        const factor = { root: 0.78, fibre: 0.09, tear: 0.038, land: 0.048 }[note2.kind];
+        n.energy += factor * square(note2.amp);
+      }
+      if (this.soil) {
+        if (!this.seams || w.tick % 12 === 0) this.seams = seams(w.sites);
+        for (const { a: i, b: j, cells } of this.seams) {
+          const a = sites.get(i), b = sites.get(j);
+          if (!a || !b) continue;
+          const k = 0.19 * Math.sqrt(cells * a.remains * b.remains) * (0.7 + a.wet + b.wet);
+          edges.push({ a, b, k, cells });
+        }
+      }
+      for (let i = 0; i < seeds.length; i++) for (let j = i + 1; j < seeds.length; j++) {
+        const a = seeds[i], b = seeds[j];
+        const d2 = square(a.x - b.x) + square(a.y - b.y);
+        if (d2 >= this.reach ** 2 || this.cut?.(a, b, w.time)) continue;
+        const near = 1 - d2 / square(this.reach);
+        const octave = Math.log2(a.hz / b.hz);
+        const tune = 1 / (1 + 36 * square(octave - Math.round(octave)));
+        const k = (1.05 + 2.3 * tune) * square(near);
+        edges.push({ a, b, k });
+      }
+      exchange(edges, bodies.values());
+      this.bodies = bodies;
+      this.sites = sites;
+      this.edges = edges;
+      const ants = w.ants.map((a) => {
+        const i = cell(a.x, a.y);
+        return {
+          id: a.id,
+          x: a.x,
+          y: a.y,
+          stride: a.stride,
+          turn: a.turn,
+          size: a.size,
+          load: a.cargo ? 0.36 + a.cargo.crown + a.cargo.open : 0,
+          hard: grain2[i] * (1 - water[i]) * (1 - pores[i]),
+          wet: water[i]
+        };
+      });
+      return { tick: w.tick, time: w.time, notes, bodies, sites, ants };
+    }
+  }
+  const distance2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+  const atEnd = (note2, body) => ({
+    at: note2.at,
+    ant: note2.ant,
+    x: note2.x,
+    y: note2.y,
+    i: cell(note2.x, note2.y),
+    force: note2.amp,
+    s: note2.s,
+    string: note2.hz,
+    body: body.hz
+  });
+  class Earth extends Bed {
+    constructor(seed2 = 2026, { lifetime = 360, returnGain = 1, omit } = {}) {
+      super(seed2, { feedback: true });
+      this.lifetime = lifetime;
+      this.returnGain = returnGain;
+      this.omit = omit;
+      this.records = /* @__PURE__ */ new Set();
+      this.index = /* @__PURE__ */ new Map();
+      this.last = /* @__PURE__ */ new Map();
+      this.travel = [];
+      this.incoming = [];
+      this.number = 0;
+    }
+    forget(link) {
+      this.records.delete(link);
+      for (const end of [link.a, link.b]) {
+        const slot = this.index.get(end.i);
+        slot.delete(link);
+        if (!slot.size) this.index.delete(end.i);
+      }
+    }
+    write(note2, body) {
+      if (!body || body.empty) return;
+      const b = atEnd(note2, body), a = this.last.get(note2.site);
+      this.last.set(note2.site, b);
+      if (!a || a.ant === b.ant || b.at - a.at > 4.5 || distance2(a, b) < 24 ** 2) return;
+      const gap = b.at - a.at;
+      const strength = Math.min(1, 1.8 * Math.sqrt(a.force * b.force)) * Math.exp(-gap / 6);
+      const link = {
+        id: ++this.number,
+        site: note2.site,
+        seed: body.key,
+        a,
+        b,
+        gap,
+        strength,
+        next: b.at,
+        uses: 0
+      };
+      const replaced = /* @__PURE__ */ new Set();
+      for (const end of [a, b]) {
+        const slot = this.index.get(end.i);
+        if (slot?.size !== 2) continue;
+        const [one, two] = slot;
+        const weak = one.strength <= two.strength ? one : two;
+        if (weak.strength > strength) return;
+        replaced.add(weak);
+      }
+      for (const old of replaced) this.forget(old);
+      for (const end of [a, b]) {
+        if (!this.index.has(end.i)) this.index.set(end.i, /* @__PURE__ */ new Set());
+        this.index.get(end.i).add(link);
+      }
+      this.records.add(link);
+    }
+    weather(water, pores) {
+      for (const link of this.records) {
+        const i = link.a.i, j = link.b.i;
+        const wash2 = 0.48 + 0.51 * (water[i] + water[j]) + 0.78 * (pores[i] + pores[j]);
+        link.strength *= Math.exp(-12 / HZ * wash2 / this.lifetime);
+        if (link.strength < 0.025) this.forget(link);
+      }
+      for (const [id, end] of this.last) if (this.world.time - end.at > 4.5) this.last.delete(id);
+    }
+    read(p, f, soil) {
+      const slot = this.index.get(p.i);
+      if (!slot) return;
+      let best, gain = 0.028;
+      for (const link of slot) {
+        if (p.at < link.next) continue;
+        const host = f.sites.get(link.site);
+        if (host && !host.empty) continue;
+        const from2 = link.a.i === p.i ? link.a : link.b;
+        const proximity = 1 - distance2(p, from2) / 49;
+        if (proximity <= 0) continue;
+        const freed = 1 - (host?.remains ?? 0);
+        const force = proximity * freed ** 3 * link.strength;
+        if (force > gain) {
+          best = link;
+          gain = force;
+        }
+      }
+      if (!best) return;
+      const { a, b, id, seed: seed2, site, gap } = best;
+      const [from, to] = a.i === p.i ? [a, b] : [b, a];
+      const wet = soil.water[p.i];
+      const foot = f.ants[p.ant - 1];
+      const amp = Math.sqrt(gain) * (0.77 + 0.18 * foot.load + 0.25 * foot.hard);
+      const call = {
+        id,
+        seed: seed2,
+        site,
+        from,
+        to,
+        ant: p.ant,
+        start: p.at,
+        at: p.at + gap,
+        amp,
+        age: p.at - b.at,
+        gone: !f.sites.has(site),
+        use: ++best.uses,
+        wet
+      };
+      f.calls.push(call);
+      this.travel.push(call);
+      best.next = call.at + 1.4;
+      best.strength *= 0.73 - 0.32 * wet;
+    }
+    arrive(call, f, soil) {
+      const p = call.to, wet = soil.water[p.i];
+      const receivers = [];
+      for (const s of this.world.sites) {
+        if (!s.seed || s.id === call.site) continue;
+        const hit = touched(s, p.x, p.y, 8);
+        if (!hit) continue;
+        const body = f.sites.get(s.id);
+        const harmonic = Math.log2(body.hz / p.body);
+        const match = 1 / (1 + 38 * (harmonic - Math.round(harmonic)) ** 2);
+        const weight = hit.contact * (0.28 + 0.72 * match);
+        const at = call.at + hit.s / (151 + 92 * wet + 55 * s.anchor);
+        receivers.push({ site: s.id, seed: body.key, at, weight });
+      }
+      const share = Math.max(1, receivers.reduce((sum, r) => sum + r.weight, 0));
+      const power = call.amp ** 2 * (0.19 + 0.43 * wet);
+      const answer = { ...call, wet, receivers };
+      f.answers.push(answer);
+      for (const r of receivers) {
+        this.incoming.push({ call, at: r.at, seed: r.seed, site: r.site, amount: power * r.weight / share });
+      }
+    }
+    step() {
+      const f = super.step();
+      const { prints, soil } = this.world;
+      f.calls = [];
+      f.answers = [];
+      f.transfers = [];
+      if (f.tick % 12 === 0) this.weather(soil.water, soil.pores);
+      for (const note2 of f.notes) if (note2.kind === "fibre") this.write(note2, f.sites.get(note2.site));
+      let j = prints.length;
+      while (j && Math.round(prints[j - 1].at * HZ) > f.tick - 2) j--;
+      for (; j < prints.length; j++) this.read(prints[j], f, soil);
+      this.travel = this.travel.filter((call) => {
+        if (call.at > f.time + 1e-9) return true;
+        this.arrive(call, f, soil);
+        return false;
+      });
+      this.incoming = this.incoming.filter((r) => {
+        if (r.at > f.time + 1e-9) return true;
+        const n = f.sites.get(r.site);
+        if (n?.key === r.seed && !this.omit?.(r)) {
+          const amount = r.amount * this.returnGain;
+          n.shared += amount;
+          n.energy += amount;
+          f.transfers.push({ ...r, amount });
+        }
+        return false;
+      });
+      return f;
+    }
+  }
+  const stride = HZ / FPS;
+  const MAX_GAP = 4.5 * HZ;
+  function bend(front, back, depth) {
+    const strain = depth * (front - back) / 2;
+    return { front, back, depth, strain, felt: (1 - depth) * front + Math.abs(strain) };
+  }
+  class Skin {
+    constructor(load, gap = load.ticks) {
+      if (!Number.isInteger(gap) || gap < stride || gap > MAX_GAP) throw RangeError("Invalid delay");
+      this.load = load;
+      this.gap = gap;
+      this.mass = 0;
+      this.samples = new Float64Array(Math.ceil(MAX_GAP / stride) + 1);
+      this.head = 0;
+    }
+    // Read the most recent pressure at a different delay, leaving the
+    // material and all earlier pressures untouched.
+    past(gap = this.gap) {
+      const a = this.samples, n = a.length;
+      const k = (this.head + n - 1 - Math.floor(gap / stride)) % n;
+      return a[k] + (a[(k + n - 1) % n] - a[k]) * (gap % stride) / stride;
+    }
+    // The buffer is born empty. Only pressures experienced by the receiving
+    // seed, after contact, can ever make it to the other side.
+    press(front) {
+      this.samples[this.head] = front;
+      this.head = (this.head + 1) % this.samples.length;
+      return bend(front, this.past(), 1 - Math.exp(-24 * this.mass));
+    }
+  }
+  const overlap = (n, p) => Math.max(0, 1 - ((n.x - p.x) ** 2 + (n.y - p.y) ** 2) / 64);
+  class Verso extends Earth {
+    constructor(seed2 = 2026, { retime, listen: listen2 = true } = {}) {
+      super(seed2);
+      this.pores = /* @__PURE__ */ new Map();
+      this.skins = /* @__PURE__ */ new Map();
+      this.retime = retime;
+      const direct = this.world.sense;
+      if (listen2) this.world.sense = (ant, site) => {
+        const bare = direct(ant, site);
+        const film = this.sites.get(site.id)?.film;
+        return film ? (1 - film.depth) * bare + Math.abs(film.strain) : bare;
+      };
+    }
+    settle(f) {
+      const { water, pores } = this.world.soil;
+      if (f.tick % 12 === 0) {
+        for (const [i, p] of this.pores) {
+          p.mass *= Math.exp(-12 / HZ * (0.5 + water[i] + pores[i]) / 78);
+          if (p.mass < 1e-3) this.pores.delete(i);
+        }
+      }
+      for (const answer of f.answers) {
+        if (answer.receivers.length) continue;
+        const i = answer.to.i;
+        if (answer.amp <= (this.pores.get(i)?.mass ?? 0)) continue;
+        this.pores.set(i, { answer, mass: answer.amp });
+      }
+    }
+    brush(n, f) {
+      let skin = this.skins.get(n.key);
+      if (!skin) {
+        let source, best = 0.035;
+        for (const p2 of this.pores.values()) {
+          const wet = overlap(n, p2.answer.to) * p2.mass;
+          if (wet <= best) continue;
+          best = wet;
+          source = p2;
+        }
+        if (!source) return;
+        const { answer: answer2 } = source;
+        const ticks = Math.round(Math.abs(answer2.from.at - answer2.to.at) * HZ);
+        const load = { tick: f.tick, seed: n.key, ant: n.carrier, x: n.x, y: n.y, ticks, answer: answer2 };
+        skin = new Skin(load, this.retime?.(load) ?? ticks);
+        this.skins.set(n.key, skin);
+        f.loads.push(load);
+      }
+      const { answer } = skin.load, p = this.pores.get(answer.to.i);
+      if (p?.answer !== answer) return;
+      const amount = p.mass * (1 - Math.exp(-11 * overlap(n, answer.to) / FPS));
+      skin.mass += amount;
+      p.mass -= amount;
+    }
+    step() {
+      const f = super.step();
+      f.loads = [];
+      this.settle(f);
+      for (const [key, skin] of this.skins) {
+        const n = f.bodies.get(key);
+        if (n) skin.mass *= Math.exp(-(0.52 + n.wet) / (68 * FPS));
+        if (!n || skin.mass < 1e-3) this.skins.delete(key);
+      }
+      for (const n of f.bodies.values()) if (n.carrier) {
+        this.brush(n, f);
+        n.front = response(n.energy);
+      }
+      for (const site of this.world.sites) {
+        const n = f.sites.get(site.id);
+        n.front = site.tremor + response(n.shared);
+      }
+      for (const [key, skin] of this.skins) {
+        const n = f.bodies.get(key);
+        n.film = skin.press(n.front);
+      }
+      return f;
+    }
+  }
+  function resume(first) {
+    const next = randomStream(first * 2 ** 32);
+    let pending2 = true;
+    return () => {
+      if (!pending2) return next();
+      pending2 = false;
+      return first;
+    };
+  }
+  function restore(json) {
+    const nodes = JSON.parse(json);
+    const table = nodes.map(([kind, data]) => {
+      switch (kind) {
+        case "list":
+          return [];
+        case "set":
+          return /* @__PURE__ */ new Set();
+        case "map":
+          return /* @__PURE__ */ new Map();
+        case "skin":
+          return Object.create(Skin.prototype);
+        case "soil":
+          return Object.create(Soil.prototype);
+        case "f32":
+          return new Float32Array(data);
+        case "f64":
+          return new Float64Array(data);
+        case "rand":
+          return resume(data);
+        default:
+          return {};
+      }
+    });
+    const get = (value) => Array.isArray(value) ? table[value[0]] : value;
+    for (const [i, [kind, data]] of nodes.entries()) {
+      const item = table[i];
+      if (kind === "list") for (const v2 of data) item.push(get(v2));
+      if (kind === "set") for (const v2 of data) item.add(get(v2));
+      if (kind === "map") for (const [k, v2] of data) item.set(get(k), get(v2));
+      if (kind === "object" || kind === "skin" || kind === "soil") {
+        for (const [key, value] of Object.entries(data)) item[key] = get(value);
+      }
+    }
+    const { world: world2, ...state } = table[0];
+    const v = new Verso(world2.seed);
+    Object.assign(v.world, world2);
+    return Object.assign(v, state);
+  }
+  const views = {
+    forest: { seed: 81, start: 0 },
+    near: { seed: 81, start: 504, region: [209, 341, 190, 114] },
+    across: { seed: 5009, start: 660, region: [708, 246, 380, 228] }
+  };
+  const M = 256, MASK = M - 1;
+  const tile = (x, y) => (x & MASK) + M * (y & MASK);
+  const N = 43, LIFE = 11;
+  const C = (N - 1) / 2, AREA = N * N;
+  const line = () => new Float32Array(AREA);
+  const offsets = [1, N, N + 1, N - 1];
+  const roll = new Float32Array(AREA);
+  for (let i = 0; i < AREA; i++) roll[i] = (i % N - C) ** 2 + (Math.floor(i / N) - C) ** 2;
+  function makePaper() {
+    const random = randomStream(92191);
+    const threads = offsets.map(() => Float32Array.from({ length: M * M }, () => 65e-5 + 0.055 * random() ** 7));
+    const drag = Float32Array.from({ length: M * M }, () => 0.13 + 3.04 * random() ** 2.55);
+    const dx = [1, 0, 1, -1], dy = [0, 1, 1, 1];
+    for (let n = 0; n < 2380; n++) {
+      let x = random() * M, y = random() * M;
+      let a = random() * Math.PI;
+      const length = 5 + 40 * random() ** 1.7;
+      const k = 0.09 + 0.101 * random();
+      for (let j = 0; j < length; j++) {
+        a += (random() - 0.5) * 0.39;
+        const d = Math.round(4 * a / Math.PI) + 8 & 3;
+        const axis2 = [0, 2, 1, 3][d];
+        const i = tile(x, y);
+        const arr = threads[axis2];
+        arr[i] = Math.min(0.191, arr[i] + k);
+        x += dx[axis2];
+        y += dy[axis2];
+      }
+    }
+    return { threads, drag };
+  }
+  let paper;
+  class Patch {
+    constructor(x, y, wet) {
+      this.water = line();
+      this.free = line();
+      this.fixed = line();
+      this.next = line();
+      this.flow = line();
+      this.trap = line();
+      this.links = offsets.map(line);
+      const { drag, threads } = paper ??= makePaper();
+      let sum = 0;
+      for (let i = 0; i < AREA; i++) {
+        const u = i % N, v = Math.floor(i / N);
+        const j = tile(x + u - C, y + v - C);
+        this.trap[i] = (23e-4 + 44e-4 * (1 - wet)) * drag[j];
+        for (let d = 0; d < 4; d++) {
+          if (v === N - 1 && d !== 0 || u === N - 1 && (d === 0 || d === 2) || !u && d === 3) continue;
+          this.links[d][i] = threads[d][j] * (0.47 + 0.34 * wet) * (d > 1 ? 0.59 : 1);
+        }
+        sum += this.free[i] = Math.exp(-0.42 * roll[i]);
+      }
+      for (let i = 0; i < AREA; i++) this.water[i] = this.free[i] /= sum;
+    }
+    step() {
+      const { links, free, fixed, next, water, flow, trap } = this;
+      for (let q = 0; q < 4; q++) {
+        next.set(free);
+        flow.set(water);
+        for (let d = 0; d < 4; d++) {
+          const stride2 = offsets[d], link = links[d];
+          for (let i = 0; i < AREA - stride2; i++) {
+            const j = i + stride2;
+            const flux = link[i] * (water[i] - water[j]);
+            flow[i] -= flux;
+            flow[j] += flux;
+            const advect = flux * (flux > 0 ? free[i] : free[j]) / (3e-4 + water[i] + water[j]);
+            const amount = 0.28 * link[i] * (free[i] - free[j]) + 0.68 * advect;
+            next[i] -= amount;
+            next[j] += amount;
+          }
+        }
+        for (let i = 0; i < AREA; i++) {
+          water[i] = 0.9975 * flow[i];
+          const caught = next[i] * trap[i] * (0.42 + 136e-5 / (26e-5 + water[i]));
+          free[i] = next[i] - caught;
+          fixed[i] = fixed[i] * 0.9971 + caught;
+        }
+      }
+    }
+    read() {
+      const { free, fixed, water } = this;
+      const mask = new Uint8ClampedArray(AREA);
+      let mobile = 0, bound = 0, moment = 0, x = 0, y = 0, front = 0, liquid = 0;
+      for (let i = 0; i < AREA; i++) {
+        const q = free[i];
+        mobile += q;
+        bound += fixed[i];
+        moment += roll[i] * q;
+        x += (i % N - C) * q;
+        y += (Math.floor(i / N) - C) * q;
+        liquid += water[i];
+        front += roll[i] * water[i];
+        const v = 124 * q + 297 * fixed[i] + 8 * water[i];
+        const k = v * Math.cbrt(v);
+        mask[i] = 255 * k / (0.46 + k) * Math.min(1, (441 - roll[i]) / 105);
+      }
+      return {
+        mobile,
+        bound,
+        mask,
+        liquid,
+        radius: Math.sqrt(moment / mobile),
+        reach: Math.sqrt(front / liquid),
+        dx: x / mobile,
+        dy: y / mobile
+      };
+    }
+  }
+  const swatches = /* @__PURE__ */ new Map();
+  function impression(event, frame2) {
+    const u = Math.floor(event.x / 8), v = Math.floor(event.y / 8);
+    const pattern = (u * 379 ^ v * 337 ^ v >>> 1) & 7;
+    const band = Math.round(event.wet * 5);
+    const key = pattern + 8 * band;
+    if (!swatches.has(key)) {
+      const patch2 = new Patch(48 * pattern, 19 + 63 * pattern, band / 5);
+      swatches.set(key, { patch: patch2, images: [patch2.read()] });
+    }
+    const { images, patch } = swatches.get(key);
+    while (images.length <= frame2) {
+      patch.step();
+      images.push(patch.read());
+    }
+    const sample = images[frame2];
+    const angle = 0.24 + 2.4 * u + 1.2 * v;
+    const cos2 = Math.cos(angle), sin2 = Math.sin(angle);
+    return { ...sample, cos: cos2, sin: sin2, dx: sample.dx * cos2 - sample.dy * sin2, dy: sample.dx * sin2 + sample.dy * cos2 };
+  }
+  function deposits(f) {
+    const events = [];
+    for (const n of f.notes) {
+      if (n.kind !== "fibre" || n.amp < 0.235) continue;
+      const body = f.sites.get(n.site);
+      if (!body) continue;
+      events.push({
+        type: "touch",
+        at: n.at,
+        x: n.x,
+        y: n.y,
+        wet: n.wet,
+        amp: n.amp,
+        hz: body.hz,
+        string: n.hz,
+        s: n.s,
+        size: 1.69,
+        id: n.site,
+        ant: n.ant
+      });
+    }
+    for (const [list, type] of [[f.calls, "call"], [f.answers, "answer"]]) {
+      for (const link of list) {
+        const reply = type === "answer";
+        const p = reply ? link.to : link.from;
+        events.push({
+          type,
+          at: reply ? link.at : link.start,
+          x: p.x,
+          y: p.y,
+          wet: link.wet,
+          amp: link.amp,
+          hz: p.body,
+          string: p.string,
+          s: p.s,
+          size: reply ? 2.28 : 1.69,
+          id: link.id,
+          ant: link.ant,
+          link
+        });
+      }
+    }
+    return events;
+  }
+  class Sheet {
+    constructor() {
+      this.drops = [];
+    }
+    advance(f) {
+      const active = [];
+      function add(event, key, frame2) {
+        if (frame2 >= LIFE * FPS) return;
+        active.push({ event, key, frame: frame2, age: frame2 / FPS, ...impression(event, frame2) });
+      }
+      for (const drop of this.drops) add(drop.event, drop.key, drop.frame + 1);
+      let n = 0;
+      for (const e of deposits(f)) add(e, f.tick * 256 + n++, 0);
+      return this.drops = active;
+    }
+  }
+  const TAU = Math.PI * 2;
+  function layer(w, h, alpha = true) {
+    const c = document.createElement("canvas");
+    c.width = Math.ceil(w);
+    c.height = Math.ceil(h);
+    return c.getContext("2d", { alpha });
+  }
+  function dot(g, x, y, r, color, b = r, angle = 0) {
+    g.beginPath();
+    g.ellipse(x, y, r, b, angle, 0, TAU);
+    g.fillStyle = color;
+    g.fill();
+  }
+  function stroke(g, color, width, path) {
+    g.lineWidth = width;
+    g.strokeStyle = color;
+    if (path) g.stroke(path);
+    else g.stroke();
+  }
+  function shade(g, x, y, rx, ry, color, angle = 0) {
+    g.save();
+    g.translate(x, y);
+    if (angle) g.rotate(angle);
+    g.scale(rx, ry);
+    const f = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+    f.addColorStop(0, color);
+    f.addColorStop(1, color.slice(0, 7) + "00");
+    g.fillStyle = f;
+    g.fillRect(-1, -1, 2, 2);
+    g.restore();
+  }
+  function noise(random) {
+    const cells = Float32Array.from({ length: 65536 }, () => random() - 0.5);
+    return function(x, y) {
+      const a = Math.floor(x), b = Math.floor(y), c = a & 255, d = a + 1 & 255;
+      const i = (b & 255) << 8, j = (b + 1 & 255) << 8;
+      x -= a;
+      y -= b;
+      x *= x * (3 - 2 * x);
+      y *= y * (3 - 2 * y);
+      return (cells[i + c] * (1 - x) + cells[i + d] * x) * (1 - y) + (cells[j + c] * (1 - x) + cells[j + d] * x) * y;
+    };
+  }
+  function print$1(canvas2) {
+    const copies = [canvas2];
+    while (copies.at(-1).width >= 34) {
+      const previous2 = copies.at(-1);
+      const g = layer(previous2.width / 2, previous2.height / 2);
+      g.drawImage(previous2, 0, 0, g.canvas.width, g.canvas.height);
+      copies.push(g.canvas);
+    }
+    return function(g, x, y, width, height, scale) {
+      let j = 0;
+      while (copies[j + 1] && copies[j].width > width * scale * 2.2) j++;
+      g.drawImage(copies[j], x, y, width, height);
+    };
+  }
+  function wash(amount = 1.04) {
+    const patch = layer(N, N);
+    const buf = patch.createImageData(N, N);
+    return function draw(g, drops, view2) {
+      const [x, y, w, h] = view2;
+      g.save();
+      g.globalCompositeOperation = "multiply";
+      for (const { event: e, mobile, mask, age, cos: cos2, sin: sin2 } of drops) {
+        const width = e.size * N, left = e.x - width / 2, top = e.y - width / 2;
+        if (left > x + w || top > y + h || left + width < x || top + width < y) continue;
+        const load = e.type === "touch" ? 0.48 * e.amp ** 1.65 : (e.type === "call" ? 0.72 : 1.26) * e.amp * (e.link.gone ? 1.68 : 1);
+        g.globalAlpha = Math.min(0.78, amount * load) * Math.min(1, age * 12, (LIFE - age) / 2);
+        const data = buf.data;
+        for (let i = 0; i < mask.length; i++) {
+          const k = 4 * i;
+          data[k] = 32 + 15 * mobile;
+          data[k + 1] = 34 + 18 * mobile;
+          data[k + 2] = 39 + 22 * mobile;
+          data[k + 3] = mask[i];
+        }
+        patch.putImageData(buf, 0, 0);
+        g.save();
+        g.transform(cos2, sin2, -sin2, cos2, e.x, e.y);
+        g.drawImage(patch.canvas, -width / 2, -width / 2, width, width);
+        g.restore();
+      }
+      g.restore();
+    };
+  }
+  const { sin: sin$3, cos: cos$3 } = Math;
+  function tissue(arm, seed2) {
+    const rand = randomStream(seed2);
+    const hairs = [];
+    const phase = rand() * 19;
+    for (let d = 3; d < arm.limit; d += 0.82 + rand() * 3.3) {
+      const c = rand(), side = rand() < 0.5 ? -1 : 1;
+      const len = 1.5 + rand() * 3.7 + 37 * c ** 8;
+      const curve = rand() - 0.5;
+      const q = len > 9 ? 5 + Math.ceil(len / 4) : 2;
+      const edges = [];
+      let x = 0, y = 0, a = side * (0.42 + rand() * 1.23);
+      for (let j = 0; j < q; j++) {
+        a += (rand() - 0.5) * 0.84 + curve * 0.3;
+        x += len / q * cos$3(a);
+        y += len / q * sin$3(a);
+        const twig = rand() < 0.62 && q > 2;
+        const f = rand() < 0.5 ? -1 : 1, r = (2 + rand() ** 3 * 10) * Math.sqrt(len / 40);
+        const dx = r * cos$3(a + f * 1.07), dy = r * sin$3(a + f * 1.07);
+        edges.push({ x, y, twig, dx, dy });
+      }
+      hairs.push({ d, len, edges });
+    }
+    return { phase, hairs };
+  }
+  function axis(paths2, arm, profile, pulse, now) {
+    const { limb, hair, lateral, sheath } = paths2;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    function extend(x, y) {
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+    const { phase } = profile;
+    const front = pulse && pulse.s * (pulse.end - now) / (pulse.end - pulse.at);
+    function bend2(t) {
+      if (!pulse || !Number.isFinite(front)) return 0;
+      const q = (t - front) / 8.2;
+      return Math.exp(-0.6 * q * q) * sin$3(1.94 * q) * 5.4 * pulse.amp * clamp(t / 6);
+    }
+    function point(t) {
+      const p = onRoot(arm, t);
+      const a = onRoot(arm, Math.max(0, t - 0.48));
+      const b = onRoot(arm, Math.min(t + 0.48, arm.length));
+      const angle = Math.atan2(b.y - a.y, b.x - a.x);
+      const offset = (0.67 * sin$3(t * 0.47 + phase) + 0.24 * sin$3(t * 1.87 + phase * 2) + 0.41 * sin$3(t * 0.21)) * clamp(t / 14) + bend2(t);
+      return [p.x - sin$3(angle) * offset, p.y + cos$3(angle) * offset, angle];
+    }
+    let last = point(0);
+    extend(last[0], last[1]);
+    limb.moveTo(last[0], last[1]);
+    sheath.moveTo(last[0], last[1]);
+    for (let t = 1.9; t < arm.length + 1.9; t += 1.9) {
+      const pt = point(Math.min(t, arm.length));
+      limb.quadraticCurveTo(last[0], last[1], (last[0] + pt[0]) / 2, (last[1] + pt[1]) / 2);
+      sheath.lineTo(pt[0] + 0.41 * sin$3(pt[2]), pt[1] - 0.45 * cos$3(pt[2]));
+      extend(pt[0], pt[1]);
+      last = pt;
+    }
+    limb.lineTo(last[0], last[1]);
+    for (const { d, len, edges } of profile.hairs) {
+      if (d > arm.length) break;
+      const q = clamp((arm.length - d) / (5 + len * 0.78)) * clamp(d / 9);
+      const [x, y, angle] = point(d);
+      const a = cos$3(angle) * q, b = sin$3(angle) * q;
+      const path = len < 8 ? hair : lateral;
+      path.moveTo(x, y);
+      for (const e of edges) {
+        const u = x + e.x * a - e.y * b, v = y + e.y * a + e.x * b;
+        extend(u, v);
+        path.lineTo(u, v);
+        if (e.twig) {
+          const dx = e.dx * a - e.dy * b, dy = e.dy * a + e.dx * b;
+          extend(u + dx, v + dy);
+          hair.moveTo(u, v);
+          hair.quadraticCurveTo(u + 0.28 * dx - 0.15 * dy, v + 0.28 * dy + 0.15 * dx, u + dx, v + dy);
+        }
+      }
+    }
+    return { x: Math.floor(x0) - 4, y: Math.floor(y0) - 4, w: Math.ceil(x1 - x0) + 9, h: Math.ceil(y1 - y0) + 9 };
+  }
+  function paths() {
+    return { limb: new Path2D(), lateral: new Path2D(), hair: new Path2D(), sheath: new Path2D() };
+  }
+  function lines(g, set, strength, old) {
+    const { limb, lateral, hair, sheath } = set;
+    const tone = old ? "#724c2e" : "#412b1b";
+    g.globalAlpha = strength;
+    stroke(g, tone + "1d", 2.51, limb);
+    stroke(g, tone + "a8", 0.53, lateral);
+    stroke(g, tone + "9b", 0.31, hair);
+    stroke(g, tone + "bf", old ? 0.81 : 1.03, limb);
+    stroke(g, "#ffedc6aa", 0.34, sheath);
+    g.globalAlpha = 1;
+  }
+  function roots(world2, density) {
+    const tiles = /* @__PURE__ */ new WeakMap();
+    function branch(g, site, arm, index, pulse) {
+      const key = arm.origin ?? arm;
+      let tile2 = tiles.get(key);
+      if (!tile2) {
+        tile2 = { profile: tissue(arm, site.id * 17971 + index * 4523) };
+        tiles.set(key, tile2);
+      }
+      const old = !site.seed;
+      if (pulse || tile2.bent || tile2.old !== old || tile2.length !== arm.length) {
+        const set = paths();
+        const box = axis(set, arm, tile2.profile, pulse, world2.time);
+        const { x: x2, y: y2, w: w2, h: h2 } = box;
+        let ctx = tile2.ctx;
+        if (!ctx || ctx.canvas.width < w2 * density || ctx.canvas.height < h2 * density) {
+          tile2.ctx = ctx = layer((w2 + 12) * density, (h2 + 12) * density);
+          ctx.lineCap = ctx.lineJoin = "round";
+        } else {
+          ctx.resetTransform();
+          ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+        }
+        ctx.setTransform(density, 0, 0, density, -x2 * density, -y2 * density);
+        lines(ctx, set, 1, old);
+        tile2.old = old;
+        tile2.bent = !!pulse;
+        tile2.length = arm.length;
+        tile2.box = box;
+      }
+      const { x, y, w, h } = tile2.box;
+      g.drawImage(tile2.ctx.canvas, 0, 0, w * density, h * density, x, y, w, h);
+    }
+    return (g, view2) => {
+      const active = new Map(world2.pulses.map((p) => [p.arm, p]));
+      for (const s of world2.sites) {
+        if (s.reach < 0.12) continue;
+        const margin = s.reach + 60;
+        if (view2 && (s.x < view2[0] - margin || s.y < view2[1] - margin || s.x > view2[0] + view2[2] + margin || s.y > view2[1] + view2[3] + margin)) continue;
+        g.globalAlpha = s.seed ? 0.88 : s.remains ** 0.66;
+        for (const [i, arm] of s.arms.entries()) branch(g, s, arm, i, active.get(arm.origin ?? arm));
+        if (!s.seed) dot(g, s.x, s.y, 2.81, "#61361663", 1.91, s.id);
+      }
+      g.globalAlpha = 1;
+    };
+  }
+  const { sin: sin$2, cos: cos$2 } = Math;
+  function dust(g, world2, density) {
+    const rand = randomStream(world2.seed ^ 3222520);
+    const field2 = noise(rand), { grain: grain2 } = world2.soil;
+    const { width, height } = g.canvas;
+    const paper2 = g.createImageData(width, height);
+    for (let py = 0, k = 0; py < height; py++) {
+      for (let px = 0; px < width; px++, k += 4) {
+        const x = px / density, y = py / density;
+        const drift = field2(x / 104, y / 91), silt2 = field2(x / 24 + drift, y / 19);
+        const u = x + silt2 * 7 + drift * 52, v = y + silt2 * 11 - drift * 21;
+        const vein = field2(u / 43, v / 32);
+        const pulp = field2(u / 6, v / 5);
+        const fleck = field2(u * 0.65, v * 0.77);
+        const edge = Math.min(1, Math.abs(vein + 0.08 * pulp + fleck * 0.04) * 54);
+        const tone = 225 + 16 * drift + 10 * silt2 + 11 * vein + 9 * pulp + 9 * fleck + 15 * (rand() - 0.5) - 5.5 * (1 - edge) - 12 * (x / WIDTH - 0.49) ** 2;
+        const stain = silt2 * 0.4 + drift;
+        paper2.data[k] = tone + 9 + 3 * stain;
+        paper2.data[k + 1] = tone + 3;
+        paper2.data[k + 2] = tone - 11 - 7 * stain;
+        paper2.data[k + 3] = 255;
+      }
+    }
+    g.putImageData(paper2, 0, 0);
+    g.scale(density, density);
+    const silt = new Path2D(), light = new Path2D(), dark = new Path2D();
+    for (let i = 0; i < 44e3; i++) {
+      const x = WIDTH * rand(), y = HEIGHT * rand();
+      const clump = (field2(x / 22, y / 20) + 0.5) * grain2[cell(x, y)];
+      if (rand() > 0.22 + clump) continue;
+      const r = 0.12 + rand() ** 4 * (0.28 + clump * 1.95);
+      const path = rand() < 0.4 ? light : rand() < 0.89 ? silt : dark;
+      path.moveTo(x + r, y);
+      for (let j = 0; j < 6; j++) {
+        const a = (j + 1) * TAU / 6, q = r * (0.6 + rand() * 0.9);
+        path.lineTo(x + q * cos$2(a), y + q * 0.87 * sin$2(a));
+      }
+    }
+    for (const [path, color] of [[silt, "#38281335"], [light, "#fffff8a0"], [dark, "#2618119b"]]) {
+      g.fillStyle = color;
+      g.fill(path);
+    }
+    for (let j = 0; j < 970; j++) {
+      const x = WIDTH * rand(), y = HEIGHT * rand();
+      const alpha = grain2[cell(x, y)] * (rand() * 0.48 + rand() ** 3 * 0.7);
+      const a = TAU * rand(), len = 1 + rand() ** 4 * 34;
+      g.save();
+      g.globalAlpha = alpha;
+      g.translate(x, y);
+      g.rotate(a);
+      if (j % 4) {
+        g.beginPath();
+        g.moveTo(0, 0);
+        g.bezierCurveTo(
+          len * rand() * 0.58,
+          (rand() - 0.5) * len * 0.38,
+          len * 0.8,
+          (rand() - 0.5) * len * 0.22,
+          len,
+          0
+        );
+        stroke(g, "#4d331f", rand() * 0.67 + 0.11);
+      } else {
+        const r = 0.58 + rand() ** 5 * 4;
+        shade(g, 0, 0, r * 5.6, r * 4, "#74361849");
+        dot(g, 0, 0, r * 1.34, "#56341849", r);
+        stroke(g, "#553323", 0.34);
+        for (let k = 0; k < 8; k++) dot(
+          g,
+          (rand() - 0.5) * r * 2,
+          (rand() - 0.5) * r * 1.3,
+          (0.05 + rand() * 0.2) * r,
+          "#382210a7"
+        );
+      }
+      g.restore();
+    }
+  }
+  function section(world2, density) {
+    const texture = layer(WIDTH * density, HEIGHT * density, false);
+    dust(texture, world2, density);
+    const wash2 = layer(NX, NY);
+    const plate2 = layer(WIDTH * density, HEIGHT * density, false);
+    const fluid = wash2.createImageData(NX, NY);
+    plate2.scale(density, density);
+    let revision = -1;
+    return () => {
+      const current = Math.floor(world2.tick / 12);
+      if (revision === current) return plate2.canvas;
+      revision = current;
+      const { water, food, grain: grain2, pores } = world2.soil;
+      for (let i = 0; i < NX * NY; i++) {
+        const p = i * 4;
+        fluid.data[p] = 103 + 42 * food[i] - 64 * water[i];
+        fluid.data[p + 1] = 69 + 9 * water[i];
+        fluid.data[p + 2] = 39 + 58 * water[i] - 36 * food[i];
+        fluid.data[p + 3] = 4 + 50 * water[i] ** 2 + 18 * (grain2[i] - 0.22) + 45 * pores[i];
+      }
+      wash2.putImageData(fluid, 0, 0);
+      plate2.drawImage(texture.canvas, 0, 0, WIDTH, HEIGHT);
+      plate2.drawImage(wash2.canvas, 0, 0, WIDTH, HEIGHT);
+      const traces = Array.from({ length: 6 }, () => new Path2D());
+      for (const p of world2.prints) {
+        const k = Math.floor(clamp(1 - (world2.time - p.at) / 17) ** 1.7 * 5);
+        if (!k) continue;
+        const dx = 0.96 * cos$2(p.theta), dy = 0.96 * sin$2(p.theta);
+        const path = traces[k];
+        path.moveTo(p.x - dx, p.y - dy);
+        path.lineTo(p.x + dx, p.y + dy);
+      }
+      for (let j = 1; j < traces.length; j++) {
+        plate2.globalAlpha = j * 0.042;
+        stroke(plate2, "#57361c", 0.84, traces[j]);
+        plate2.translate(0.28, -0.73);
+        stroke(plate2, "#fffef0", 0.63, traces[j]);
+        plate2.translate(-0.28, 0.73);
+      }
+      plate2.globalAlpha = 1;
+      return plate2.canvas;
+    };
+  }
+  const { sin: sin$1, cos: cos$1, PI } = Math;
+  const pigments = [
+    ["#45170dee", "#89352191", "#b8674759", "#95372098", "#551f14"],
+    ["#201e16ed", "#60563b97", "#867e5c57", "#504d3586", "#362e22"],
+    ["#281a18ea", "#76483c96", "#a7747151", "#64352986", "#43251b"],
+    ["#4b2c0df4", "#92612b8e", "#cf9d4b51", "#9e641289", "#652e0b"]
+  ];
+  function petal(rand, pigment) {
+    const g = layer(252, 294);
+    g.translate(8, 147);
+    const curl = rand() * 0.25 - 0.125, skew = rand() * 0.18 - 0.09;
+    const phase = rand() * TAU, asym = 0.6 + rand() * 0.32;
+    const tattered = 0.16 + rand() * 0.84;
+    const cut = rand() * 1.7 - 0.85;
+    const ripple = (v) => 0.035 * sin$1(v * 5.5 + phase) + 0.013 * sin$1(19 * v) + 8e-3 * sin$1(46 * v + 7 * phase) + 4e-3 * sin$1(90 * v + phase);
+    function point(u, v) {
+      const notch = tattered * 0.16 * Math.exp(-Math.abs(v - cut) * 31);
+      const edge = 1 - 0.32 * v ** 4 + skew * v - notch + ripple(v) * tattered;
+      const x = 201 * u * edge;
+      const y = 201 * (v * u ** asym * (0.45 + 0.095 * sin$1(PI * (u - 0.06))) + curl * sin$1(u * 3.86) + 0.055 * u * sin$1(v * 4.65 + phase) + 0.013 * u * sin$1(7 * u + v * 10 + phase));
+      return [x, y];
+    }
+    const skin = new Path2D();
+    skin.moveTo(0, 0);
+    for (let k = 1; k <= 70; k++) skin.lineTo(...point(k / 70, -1 + (rand() - 0.5) * 0.019));
+    for (let k = 0; k <= 200; k++) {
+      const v = (k - 100) / 100;
+      const [x, y] = point(1 - (rand() - 0.5) * 0.015, v);
+      skin.lineTo(x, y);
+    }
+    for (let k = 70; k >= 0; k--) skin.lineTo(...point(k / 70, 1 - (rand() - 0.5) * 0.017));
+    skin.closePath();
+    const colour = g.createLinearGradient(0, 0, 206, 0);
+    for (const [i, t] of [0, 0.29, 0.73, 1].entries()) colour.addColorStop(t, pigment[i]);
+    g.fillStyle = colour;
+    g.fill(skin);
+    stroke(g, pigment[4] + "83", 1.31, skin);
+    g.clip(skin);
+    stroke(g, pigment[4] + "21", 5.6, skin);
+    g.lineCap = "round";
+    for (let i = 0; i < 144; i++) {
+      const v = 2 * rand() - 1, reach = rand() < 0.64 ? 1 : 0.37 + 0.63 * rand();
+      const heavy = i % 11 === 0;
+      const line2 = new Path2D();
+      line2.moveTo(0, 0);
+      const lean = rand() * 0.12 - 0.06;
+      for (let j = 1; j <= 18; j++) {
+        const u = reach * j / 18, q = v + lean * sin$1(PI * u);
+        const [x, y] = point(u, q);
+        line2.lineTo(x, y + rand() * 0.92);
+        if (heavy && rand() < 0.48 && u > 0.3) {
+          const f = rand() > 0.5 ? 1 : -1;
+          line2.quadraticCurveTo(...point(u + 0.046, q + f * 0.074), ...point(u + 0.16, q + 0.082 * f));
+          line2.moveTo(x, y);
+        }
+      }
+      const pale = i % 5 === 0;
+      stroke(
+        g,
+        pale ? "#fff6d657" : pigment[4] + (heavy ? "79" : "44"),
+        heavy ? 0.84 + rand() * 0.76 : 0.28 + rand() * 0.76,
+        line2
+      );
+      if (heavy) stroke(g, pigment[4] + "20", 3.1 + rand() * 8, line2);
+    }
+    for (let j = 0; j < 350; j++) {
+      const u = j < 120 ? 0.19 + rand() * 0.19 : rand();
+      const [x, y] = point(u, 2 * rand() - 1);
+      const r = 0.35 + 2.5 * rand() ** 5;
+      dot(g, x, y, r, j % 4 ? pigment[4] + "63" : "#fff7cd96", r * 0.46, rand() * 1.5 - 0.75);
+    }
+    const fibres = g.getImageData(0, 0, 252, 294);
+    const field2 = noise(rand);
+    for (let y = 0, k = 0; y < 294; y++) {
+      for (let x = 0; x < 252; x++, k += 4) {
+        if (!fibres.data[k + 3]) continue;
+        fibres.data[k + 3] *= 0.83 + 0.31 * field2(x * 0.07, y * 0.17) + 0.51 * (rand() - 0.5);
+      }
+    }
+    g.putImageData(fibres, 0, 0);
+    return print$1(g.canvas);
+  }
+  function stamens(rand) {
+    const g = layer(230, 230);
+    g.translate(115, 115);
+    shade(g, 0, 0, 94, 85, "#241812fa");
+    dot(g, 0, 0, 37, "#39251acb", 31);
+    for (let i = 0; i < 178; i++) {
+      const a = rand() * TAU, d = 34 + 53 * rand() + 13 * sin$1(3 * a) + 9 * sin$1(7 * a);
+      const x = d * cos$1(a), y = d * sin$1(a);
+      g.beginPath();
+      g.moveTo(16 * cos$1(a), 16 * sin$1(a));
+      g.quadraticCurveTo(x * 0.6 + 11 * sin$1(a), y * 0.8, x, y);
+      stroke(g, "#382119ad", 0.7 + rand() * 1.62);
+      dot(
+        g,
+        x,
+        y,
+        1.75 + 3.47 * rand(),
+        rand() < 0.37 ? "#995b1ebd" : "#201810da",
+        1.32 + rand() * 2.25,
+        a + rand() * PI
+      );
+    }
+    for (let j = 0; j < 146; j++) {
+      const a = rand() * TAU, d = rand() * 47;
+      dot(g, cos$1(a) * d, sin$1(a) * d, 0.6 + rand() * 2.32, j % 4 ? "#0f110eea" : "#edd399d9");
+    }
+    return print$1(g.canvas);
+  }
+  function husk(rand) {
+    const g = layer(176, 108);
+    g.translate(88, 54);
+    g.scale(76, 76);
+    const shell = new Path2D();
+    shell.moveTo(-0.95, 0.19);
+    shell.bezierCurveTo(-0.75, -0.46, 0.33, -0.89, 0.97, -0.24);
+    shell.bezierCurveTo(1.01, 0.55, -0.73, 0.84, -0.95, 0.19);
+    const pigment = g.createLinearGradient(0, -0.55, 0.16, 0.55);
+    pigment.addColorStop(0, "#432515");
+    pigment.addColorStop(0.37, "#ad7743");
+    pigment.addColorStop(0.66, "#785029");
+    pigment.addColorStop(1, "#321b0c");
+    g.fillStyle = pigment;
+    g.fill(shell);
+    stroke(g, "#533019b0", 0.05, shell);
+    g.clip(shell);
+    for (let i = -9; i <= 9; i++) {
+      const y = 0.109 * i + (rand() - 0.5) * 0.11;
+      g.beginPath();
+      g.moveTo(-0.94, 0.19);
+      g.bezierCurveTo(-0.45, 0.61 * y + rand() * 0.13, 0.39, 0.57 * y, 0.98, -0.25);
+      stroke(g, i % 3 ? "#37180eb6" : "#f7dfaab0", 0.027 * rand() + 8e-3);
+    }
+    for (let j = 0; j < 1700; j++) {
+      dot(
+        g,
+        2 * rand() - 1,
+        rand() * 1.12 - 0.56,
+        rand() * 0.028,
+        j % 3 ? "#f2dbac4a" : "#321b139e",
+        7e-3,
+        -0.12
+      );
+    }
+    return print$1(g.canvas);
+  }
+  function herbarium(seed2) {
+    const rand = randomStream(seed2 ^ 4253347);
+    const petals = pigments.map((p) => Array.from({ length: 3 }, () => petal(rand, p)));
+    const core = Array.from({ length: 4 }, () => stamens(rand));
+    const kernel = husk(rand);
+    return function flower(g, p, site, now, scale, carrier) {
+      const spent = site && !site.seed;
+      const opacity = spent ? site.remains * (0.54 + 0.46 * p.crown) : 1;
+      const pattern = Math.floor((0.5 + 0.49 * sin$1(5.53 * p.id + p.phase)) * petals.length);
+      const age = clamp(p.crown * 1.8);
+      const width = (0.91 + 0.26 * sin$1(p.phase * 5) + 0.31 * p.open) * Math.sqrt(8 / p.petals);
+      const r = 1.7 + p.size * (0.49 * p.crown + 0.97 * p.open);
+      const response2 = site?.tremor ?? 0;
+      const walk = carrier ? sin$1(carrier.stride * PI / 5) * 0.025 + 0.045 * carrier.turn : 0;
+      g.save();
+      g.translate(p.x, p.y);
+      g.rotate(p.phase + walk);
+      if (p.crown > 5e-3) {
+        shade(g, 0, 0, r * 0.54, r * 0.52, "#432b163e");
+        for (let j = p.petals - 1; j >= 0; j--) {
+          const q = j * TAU / p.petals;
+          const a = q + 0.18 * sin$1(10.8 * j + p.phase) + 0.09 * cos$1(2 * q - p.phase);
+          const tilt = 0.96 + 0.19 * cos$1(q + p.phase) + 0.17 * sin$1(42 * j + p.id);
+          const strain = response2 * Math.sin(34 * now + 2 * j + p.phase);
+          const len = r * (tilt + strain * 0.041 + walk * cos$1(q));
+          const span = width * (0.78 + 0.25 * cos$1(7.8 * j + p.id) + 0.28 * p.open + 0.059 * strain);
+          g.save();
+          g.rotate(a + 0.31 * (1 - p.open) * sin$1(j + p.phase) - walk * sin$1(q) + 0.034 * strain);
+          g.globalAlpha = opacity * age * (0.82 + 0.18 * cos$1(q + p.phase));
+          const k = len / 201, m = r * span / 201;
+          petals[pattern][j % 3](g, -8 * k, -147 * m, 252 * k, 294 * m, scale);
+          g.restore();
+        }
+        const disk = 3.8 + p.crown * 10.5 + 2.9 * p.nectar + 0.048 * r;
+        g.globalAlpha = age * opacity;
+        core[p.id % core.length](g, -disk, -disk, 2 * disk, 2 * disk, scale);
+      }
+      if (!spent) {
+        g.globalAlpha = 1;
+        const a = 1.43 + 4.67 * (1 - p.crown) ** 2 + p.fruit * 5.81;
+        const k = a / 76;
+        kernel(g, -88 * k, -54 * k, 176 * k, 108 * k, scale);
+        if (p.coat > 0.02) {
+          const x = -0.9 * a, y = 0.21 * a, sz = p.coat * a;
+          dot(g, x, y, 0.35 * sz, "#b99f70e5", 0.27 * sz, -0.46);
+          shade(g, x, y - 0.11 * sz, 0.39 * sz, 0.29 * sz, "#eedaaeef");
+          for (let j = 0; j < 7; j++) dot(
+            g,
+            x + sz * 0.22 * sin$1(2.6 * j),
+            y + sz * 0.17 * cos$1(8 * j),
+            0.043 * sz,
+            "#5d391e77"
+          );
+        }
+      }
+      g.restore();
+    };
+  }
+  const { sin, cos } = Math;
+  function leg(g, a, side, j) {
+    const t = (a.stride / 10 + (side < 0 ? 0.5 : 0) + (j === 0 ? 0.5 : 0)) % 1;
+    const swing = t < 0.62 ? 3.1 - 10 * t : -3.1 * cos(Math.PI * (t - 0.62) / 0.38);
+    const up = t < 0.62 ? 0 : sin(Math.PI * (t - 0.62) / 0.38);
+    const hip = 0.62 + 1.31 * j;
+    const elbow = j * 3.8 + 0.78 + 0.57 * swing + 0.45 * j * up;
+    const knee = (5.1 + (j === -1 ? 0.95 : 0) - 0.68 * up) * side;
+    const ankle = j * (j < 0 ? 9.7 : 6.6) - 0.9 + swing - 0.43 * a.turn * side;
+    const sole = side * (9.3 - 1.6 * Math.abs(j) - 1.88 * up);
+    g.beginPath();
+    g.moveTo(hip, side * 0.4);
+    g.lineTo(hip + j * 0.62 - 0.27, side * 2.1);
+    g.quadraticCurveTo(0.5 * (elbow + hip) + 0.47 * j, 3.31 * side, elbow, knee);
+    stroke(g, "#27190eea", 0.6);
+    g.beginPath();
+    g.moveTo(elbow, knee);
+    g.quadraticCurveTo((elbow + ankle) / 2 - 0.18, (knee + sole) / 2, ankle, sole);
+    stroke(g, "#381f11d6", 0.47);
+    g.beginPath();
+    g.moveTo(ankle, sole);
+    g.lineTo(ankle + j * 1.36 - 0.7, sole + side * 0.71);
+    g.lineTo(ankle + j * 2.6 - 1.15 - 0.9 * up, sole + side * (1.1 - up * 0.94));
+    stroke(g, "#372113c7", 0.27);
+    dot(g, elbow, knee, 0.38, "#3a2117c5", 0.32);
+    dot(g, ankle, sole, 0.27, "#2a1910a6", 0.33);
+  }
+  function feeler(g, a, side, now) {
+    const scan = sin(11 * now + 7.1 * a.id + side) + 0.46 * sin(17 * now + side * 4.8);
+    const angle = side * (0.99 + 0.25 * scan + (a.cargo ? 0.3 : 0)) + a.turn * 0.051;
+    const x = 7.25 + 4.68 * cos(angle), y = 1.29 * side + 4.68 * sin(angle);
+    const aim = angle * 0.5 - (0.65 + 0.27 * scan) * side + 0.31 * a.turn;
+    g.beginPath();
+    g.moveTo(7.17, 1.24 * side);
+    g.lineTo(x, y);
+    stroke(g, "#25180fe8", 0.48);
+    g.beginPath();
+    g.moveTo(x, y);
+    g.quadraticCurveTo(
+      x + 3.45 * cos(aim),
+      y + 3.45 * sin(aim),
+      x + 6.04 * cos(aim - 0.14 * side),
+      y + 6.04 * sin(aim - 0.14 * side)
+    );
+    stroke(g, "#45301eee", 0.35);
+    g.beginPath();
+    g.moveTo(7.76, 1.22 * side);
+    g.lineTo(9.54, 1.23 * side);
+    g.lineTo(10.41, (a.cargo ? 0.83 : 0.18) * side);
+    stroke(g, "#3d2618", 0.71);
+  }
+  function gaster(g) {
+    dot(g, -0.58, 0, 1.46, "#322317", 0.85);
+    g.beginPath();
+    g.moveTo(-1.15, 0);
+    g.bezierCurveTo(-2.7, -3.48, -7.27, -4.63, -9.48, -0.45);
+    g.quadraticCurveTo(-9.81, 0, -9.44, 0.56);
+    g.bezierCurveTo(-8.26, 3.41, -4.02, 4.76, -1.15, 0);
+    g.fillStyle = "#181613";
+    g.fill();
+    shade(g, -5.3, -1.74, 3.36, 1.02, "#b19b7170", -0.13);
+    for (const x of [-4.91, -6.67, -8.11]) {
+      const r = x < -8 ? 2 : 2.82;
+      g.beginPath();
+      g.moveTo(x, -r);
+      g.quadraticCurveTo(x + 1.15, 0, x, r);
+      stroke(g, "#b7a17969", 0.13);
+    }
+  }
+  function thorax(g) {
+    dot(g, 0, 0, 2.64, "#2d211a", 1.36);
+    dot(g, 2.08, 0, 1.86, "#241b16", 1.69);
+    dot(g, 3.84, 0, 1.31, "#1d1613", 0.87);
+    g.beginPath();
+    g.moveTo(4.16, 0);
+    g.bezierCurveTo(4.01, -2.66, 6.27, -2.83, 7.91, -1.79);
+    g.lineTo(8.63, -0.67);
+    g.lineTo(8.51, 1.21);
+    g.bezierCurveTo(7.12, 2.82, 3.93, 2.97, 4.16, 0);
+    g.fillStyle = "#231b16";
+    g.fill();
+    for (const side of [-1, 1]) dot(g, 6.26, 2.08 * side, 0.89, "#100f0d", 0.43, -side * 0.12);
+    shade(g, 5.7, -1.31, 1.62, 0.66, "#c4ab836e");
+    shade(g, 2.08, -0.73, 1.42, 0.61, "#c4a97770");
+  }
+  function cuticle(body, seed2) {
+    const g = layer(176, 120);
+    const rand = randomStream(seed2);
+    g.scale(12, 12);
+    g.translate(body === gaster ? 12 : 4, 5);
+    body(g);
+    g.globalCompositeOperation = "source-atop";
+    for (let j = 0; j < 450; j++) {
+      const x = rand() * 13 - (body === gaster ? 11.37 : 3);
+      const y = (rand() - 0.5) * 6.4;
+      dot(g, x, y, 0.015 + rand() * 0.17, j % 2 ? "#0b0c08ae" : "#e5cca334", 0.039, rand() * 1.6 - 0.8);
+    }
+    g.globalCompositeOperation = "source-over";
+    if (body === gaster) {
+      for (let i = 0; i < 57; i++) {
+        const a = TAU * rand(), u = cos(a), v = sin(a);
+        const x = -5.45 + 4.01 * u, y = 2.79 * v;
+        g.beginPath();
+        g.moveTo(x, y);
+        g.lineTo(x - 0.27 - 0.76 * rand(), y + 0.75 * rand() * v);
+        stroke(g, "#312015af", 0.065);
+      }
+    }
+    const img = g.getImageData(0, 0, 176, 120);
+    for (let k = 0; k < img.data.length; k += 4) {
+      const rough = (rand() - 0.5) * 26;
+      for (let j = k; j < k + 3; j++) img.data[j] += rough;
+      img.data[k + 3] *= 0.99 - 0.17 * rand() ** 3;
+    }
+    g.putImageData(img, 0, 0);
+    return print$1(g.canvas);
+  }
+  function prepareAnt() {
+    const back = cuticle(gaster, 78), front = cuticle(thorax, 87);
+    return function ant(g, a, now, scale) {
+      g.save();
+      g.translate(a.x, a.y);
+      g.rotate(a.theta);
+      g.scale(a.size, a.size);
+      shade(g, -0.74, 0.21, 15, 4.2, "#36271447");
+      for (const side of [-1, 1]) {
+        for (let j = -1; j <= 1; j++) leg(g, a, side, j);
+        feeler(g, a, side, now);
+      }
+      g.save();
+      g.translate(-2.4, 0);
+      g.rotate(-0.083 * a.turn + 0.057 * sin(a.stride * TAU / 10));
+      back(g, -12, -5, 176 / 12, 10, scale * a.size);
+      g.restore();
+      front(g, -4, -5, 176 / 12, 10, scale * a.size);
+      g.restore();
+    };
+  }
+  const full = [0, 0, WIDTH, HEIGHT];
+  function plate(canvas2, world2, lens, amount = 1.06) {
+    const print2 = wash(amount);
+    const g = canvas2.getContext("2d", { alpha: false });
+    const density = lens || Math.max(canvas2.width, canvas2.height) > 1300 ? 2 : 1;
+    const soil = section(world2, density), root = roots(world2, lens ? 3 : density);
+    const flower = herbarium(world2.seed), ant = prepareAnt();
+    return function draw(portrait = false, drops = []) {
+      g.resetTransform();
+      const view2 = lens?.(world2.time);
+      const [x, y, width, height] = view2 ?? full;
+      if (portrait) {
+        g.scale(canvas2.width / height, canvas2.height / width);
+        g.translate(height, 0);
+        g.rotate(Math.PI / 2);
+      } else g.scale(canvas2.width / width, canvas2.height / height);
+      g.translate(-x, -y);
+      g.lineCap = g.lineJoin = "round";
+      g.drawImage(soil(), 0, 0, WIDTH, HEIGHT);
+      if (amount) print2(g, drops, view2 ?? full);
+      root(g, view2);
+      const scale = canvas2.width / (portrait ? height : width);
+      for (const s of world2.sites) if (s.mark && s.remains * s.mark.crown > 0.01) flower(g, s.mark, s, world2.time, scale);
+      for (const s of world2.sites) if (s.seed) flower(g, s.seed, s, world2.time, scale);
+      for (const a of world2.ants) {
+        if (a.cargo) flower(g, a.cargo, null, world2.time, scale, a);
+        ant(g, a, world2.time, scale);
+      }
+    };
+  }
+  const grain = /* @__PURE__ */ new WeakMap();
+  function dry(answer) {
+    if (grain.has(answer)) return grain.get(answer);
+    const random = randomStream(answer.to.i * 3761);
+    const mask = new Uint8ClampedArray(N * N);
+    const angle = random() * Math.PI, cos2 = Math.cos(angle), sin2 = Math.sin(angle);
+    for (let i = 0; i < mask.length; i++) {
+      const x = i % N - (N - 1) / 2, y = Math.floor(i / N) - (N - 1) / 2;
+      const d = Math.hypot(x + 1.6 * Math.sin(y * 0.45), 1.19 * y - Math.sin(x * 0.51));
+      const grit = 0.29 + 1.39 * random() ** 3;
+      mask[i] = 255 * grit * clamp((17 - d) / 10) * (1 + 0.27 * Math.sin(1.64 * x - y * 0.17));
+    }
+    const field2 = { mask, cos: cos2, sin: sin2, mobile: 0, age: 1 };
+    grain.set(answer, field2);
+    return field2;
+  }
+  function residue(v) {
+    const marks = [];
+    function place(answer, n, size, amp) {
+      if (amp < 4e-3) return;
+      marks.push({ ...dry(answer), event: { type: "answer", link: answer, x: n.x, y: n.y, size, amp } });
+    }
+    for (const { answer, mass } of v.pores.values()) {
+      const stain = (1 - Math.exp(-6 * mass)) * clamp((v.world.time - answer.at) / 6);
+      place(answer, answer.to, 0.77, 0.18 * stain);
+    }
+    for (const [key, skin] of v.skins) {
+      const n = v.bodies.get(key);
+      place(skin.load.answer, n, 0.65, 0.22 * n.film.depth);
+    }
+    return marks;
+  }
+  function print(canvas2, world2, lens) {
+    const surface = Object.create(world2);
+    const draw = plate(canvas2, surface, lens);
+    return (portrait, frame2) => {
+      surface.sites = world2.sites.map((site) => {
+        const pressure = frame2?.sites.get(site.id)?.film;
+        return pressure ? { ...site, tremor: pressure.felt } : site;
+      });
+      draw(portrait, frame2 ? frame2.drops.concat(frame2.marks) : []);
+    };
+  }
+  const RATE = 48e3, BLOCK = RATE / FPS;
+  const canvas = document.querySelector("#forest");
+  const elapsed = document.querySelector("#elapsed");
+  const button = document.querySelector("#audio");
+  const note = document.querySelector("#note");
+  const params = new URLSearchParams(location.search);
+  const seed = params.get("seed");
+  const choice = params.get("view") ?? canvas.dataset.view;
+  const view = Object.hasOwn(views, choice) ? views[choice] : views.forest;
+  const { region, start } = view;
+  const initial = /^\d{1,9}$/.test(seed) ? Number(seed) : view.seed;
+  const saved = document.querySelector("#checkpoint");
+  const earth = saved && initial === view.seed && choice === canvas.dataset.view ? restore(saved.textContent) : new Verso(initial);
+  saved?.remove();
+  const sheet = new Sheet();
+  let tape, world, shown;
+  let rotated, paint, previous, pending = 0, lastSecond = -1;
+  let context, input, level, audible = false, origin, scheduled, sent, prefill;
+  const ready = [];
+  const embedded = document.querySelector("#microphone")?.textContent;
+  const moduleURL = embedded ? URL.createObjectURL(new Blob([embedded], { type: "text/javascript" })) : new URL("./worker.js", document.baseURI);
+  function resize() {
+    const rect = canvas.getBoundingClientRect();
+    rotated = rect.height > rect.width;
+    const ratio = Math.min(2, window.devicePixelRatio);
+    const w = Math.round(rect.width * ratio), h = Math.round(rect.height * ratio);
+    if (!w || !h || paint && canvas.width === w && canvas.height === h) return;
+    canvas.width = w;
+    canvas.height = h;
+    paint ??= print(canvas, world, region ? () => region : void 0);
+    paint(rotated, shown);
+  }
+  function showTime() {
+    const t = Math.floor(world.time);
+    if (lastSecond === t) return;
+    lastSecond = t;
+    elapsed.dateTime = "PT" + t + "S";
+    elapsed.textContent = String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0");
+  }
+  function receive({ data, target }) {
+    if (target !== input) return;
+    ready.push(data);
+    if (ready.length < (origin === void 0 ? prefill : 3)) return;
+    const buffer = context.createBuffer(2, BLOCK * ready.length, RATE);
+    for (const [i, frame2] of ready.entries()) {
+      buffer.copyToChannel(frame2.l, 0, i * BLOCK);
+      buffer.copyToChannel(frame2.r, 1, i * BLOCK);
+    }
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(level);
+    if (origin === void 0 || origin + scheduled / HZ < context.currentTime + 5e-3) {
+      origin = context.currentTime + 0.065 - scheduled / HZ;
+    }
+    source.start(origin + scheduled / HZ);
+    scheduled = ready.at(-1).tick;
+    ready.length = 0;
+  }
+  function send() {
+    const frames = tape.ahead(2 * HZ);
+    for (const { sound } of frames) {
+      if (sound.tick <= sent) continue;
+      const { tick, ants, bodies } = sound;
+      const drops = sound.drops.filter((d) => d.event.link?.gone).map(
+        ({ event, age, mobile, liquid, bound, key }) => ({ event, age, mobile, liquid, bound, key })
+      );
+      input.postMessage({ frame: { tick, ants, bodies, drops }, view: region, rotated });
+      sent = sound.tick;
+    }
+  }
+  function failed() {
+    audible = false;
+    listen();
+    note.textContent = "소리를 시작하지 못했습니다. 브라우저의 오디오 설정을 확인해 주세요.";
+  }
+  function listen() {
+    button.textContent = audible ? "소리 끄기" : "소리 켜기";
+    button.setAttribute("aria-pressed", String(audible));
+    const active = audible && !document.hidden && context.state === "running";
+    if (active === Boolean(input)) return;
+    previous = origin = void 0;
+    ready.length = 0;
+    if (!active) {
+      input.terminate();
+      level.gain.setTargetAtTime(0, context.currentTime, 8e-3);
+      input = level = void 0;
+      return;
+    }
+    level = context.createGain();
+    level.connect(context.destination);
+    input = embedded ? new Worker(moduleURL) : new Worker(moduleURL, { type: "module" });
+    input.onmessage = receive;
+    input.onerror = failed;
+    prefill = shown ? 24 : 12;
+    scheduled = sent = world.tick;
+    send();
+  }
+  button.onclick = async () => {
+    try {
+      if (!context) {
+        try {
+          context = new AudioContext({ sampleRate: RATE });
+        } catch {
+          context = new AudioContext();
+        }
+        context.onstatechange = listen;
+      }
+      if (!audible) await context.resume();
+      audible = !audible;
+      note.textContent = "";
+      listen();
+    } catch {
+      failed();
+    }
+  };
+  document.addEventListener("visibilitychange", () => {
+    previous = void 0;
+    listen();
+  });
+  function frame(now) {
+    requestAnimationFrame(frame);
+    if (document.hidden || !paint) return;
+    let ticks;
+    if (input) {
+      if (origin === void 0) return;
+      const due = Math.floor((context.currentTime - origin) * HZ / 2) * 2;
+      ticks = Math.min(due, scheduled) - world.tick;
+    } else {
+      pending += Math.min(0.12, Math.max(0, (now - (previous ?? now)) / 1e3)) * HZ;
+      previous = now;
+      ticks = 2 * Math.floor(pending / 2);
+      pending -= ticks;
+    }
+    if (ticks <= 0) return;
+    shown = tape.ahead(ticks)[ticks / 2 - 1].sound;
+    tape.advance(ticks);
+    if (input) send();
+    paint(rotated, shown);
+    showTime();
+  }
+  async function begin() {
+    while (earth.world.time < start) {
+      note.textContent = "앞선 시간을 재생하는 중… " + Math.floor(earth.world.time) + " / " + start;
+      await new Promise(requestAnimationFrame);
+      const until = performance.now() + 62;
+      do {
+        const f = earth.step();
+        if (f.time > start - LIFE) f.drops = sheet.advance(f);
+        if (f.time === start) {
+          f.marks = residue(earth);
+          shown = f;
+        }
+      } while (earth.world.time < start && performance.now() < until);
+    }
+    tape = timeline({ world: earth.world, step() {
+      const f = earth.step();
+      f.drops = sheet.advance(f);
+      f.marks = residue(earth);
+      return f;
+    } });
+    world = tape.view;
+    resize();
+    showTime();
+    note.textContent = "";
+    button.disabled = false;
+    new ResizeObserver(resize).observe(canvas);
+    requestAnimationFrame(frame);
+  }
+  begin();
+})();
+</script>
+</body>
+</html>
