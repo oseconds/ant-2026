@@ -16,8 +16,13 @@ for title in hanji aftersoil listening fork distance; do
   bash "$scripts/print.sh" "$out" "$title" mobile
   node "$scripts/wrap.js" "$title" "$out"
 done
-ffmpeg -nostdin -loglevel error -n -f f32le -ar 48000 -ac 2 -i "$out/hanji.f32" \
-  -af 'aresample=osf=s32:output_sample_bits=24:dither_method=triangular' -sample_fmt s32 \
-  -compression_level 10 -metadata title="실의 숲 · 한지" -c:a flac "$out/archive/hanji.flac"
+node "$scripts/interval.js" "$out"
+for name in hanji interval; do
+  title="한지"
+  if [[ $name == interval ]]; then title="두 발과 한 발"; fi
+  ffmpeg -nostdin -loglevel error -n -f f32le -ar 48000 -ac 2 -i "$out/$name.f32" \
+    -af 'aresample=osf=s32:output_sample_bits=24:dither_method=triangular' -sample_fmt s32 \
+    -compression_level 10 -metadata title="실의 숲 · $title" -c:a flac "$out/archive/$name.flac"
+done
 node "$scripts/wrap.js" audio "$out"
 node "$scripts/playback.js" "$out"
