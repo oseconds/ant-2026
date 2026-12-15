@@ -79,7 +79,12 @@ try {
     assert.equal(await button.textContent(), '소리 켜기');
     const muted = await page.evaluate(() => window.stats.sources);
     assert.equal(await page.locator('#note').textContent(), '');
-    await page.setViewportSize({ width: 790, height: 480 });
+    await page.setViewportSize({ width: 844, height: 390 });
+    for (const element of [page.locator('canvas'), button]) {
+      const box = await element.boundingBox();
+      assert.ok(box.y >= 0 && box.y + box.height <= 391);
+      assert.ok(box.x >= 0 && box.x + box.width <= 845);
+    }
     await page.waitForFunction(t => Number(document.querySelector('time').dateTime.slice(2, -1)) >= t, offset + seconds + 2);
     assert.equal(await page.evaluate(() => window.stats.sources), muted);
     await button.click();

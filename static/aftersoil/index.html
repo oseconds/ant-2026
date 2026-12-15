@@ -20,7 +20,22 @@
       main { margin: 1rem auto; }
       hr { margin: .9rem 0; }
       h2 { margin: .7rem 0; }
-      canvas { max-width: min(100%, max(260px, calc((100svh - 195px)*.6))); aspect-ratio: 3/5; }
+      canvas { max-width: min(100%, max(196px, calc((100svh - 195px)*.6))); aspect-ratio: 3/5; }
+    }
+    @media (orientation: landscape) and (max-height: 540px) {
+      main {
+        margin: 1rem auto;
+        max-width: min(62rem, calc((100svh - 2rem)*5/3 + 12.25rem));
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 11rem;
+        grid-template-rows: auto auto auto 1fr;
+        column-gap: 1.25rem;
+      }
+      article, figure { display: contents; }
+      canvas { grid-area: 1 / 1 / 5 / 2; max-width: none; }
+      header, hr, h2, figcaption { grid-column: 2; align-self: start; }
+      hr { margin: .35rem 0 .75rem; }
+      h2 { font-size: 1.15rem; margin: .25rem 0; word-break: keep-all; }
     }
   </style>
 </head>
