@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 
 const path = process.argv[2] || 'dist/silk-aftersoil.html';
 const { dir, name } = parse(path);
+const seconds = Number(process.env.LISTEN_SECONDS || 6);
 const offline = await readFile(path, 'utf8');
 const group = await readFile(join(dir, name + '-garden.html'), 'utf8');
 const close = await readFile(join(dir, name + '-first.html'), 'utf8');
@@ -40,12 +41,11 @@ try {
   for (const [width, height, bundled, view] of cases) {
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: width < 540 ? 2 : 1 });
     if (process.env.VIEW && process.env.VIEW !== view) { await page.close(); continue; }
-    page.setDefaultTimeout(125000);
+    page.setDefaultTimeout(125000 + seconds * 1000);
     const errors = [], requests = [];
     page.on('pageerror', e => errors.push(String(e)));
     page.on('request', req => { if (!req.url().startsWith('blob:')) requests.push(req.url()); });
     page.on('console', m => { if (m.type() === 'error') console.log('console', m.text()); });
-    page.on('pageerror', e => console.log(String(e)));
     page.on('requestfailed', req => errors.push(req.url()));
     page.on('response', r => { if (r.status() >= 400) errors.push(r.url()); });
     if (bundled) {
@@ -65,10 +65,10 @@ try {
     assert.equal(await button.count(), 1);
     assert.equal(await page.evaluate(() => window.stats.sources), 0);
     await button.click();
-    await page.waitForFunction(m => document.querySelector('#note').textContent || window.stats.sources && Number(document.querySelector('time').dateTime.slice(2, -1)) >= m + 6, offset);
+    await page.waitForFunction(target => document.querySelector('#note').textContent ||
+      window.stats.sources && Number(document.querySelector('time').dateTime.slice(2, -1)) >= target, offset + seconds);
     assert.equal(await button.textContent(), '소리 끄기');
     const data = await page.evaluate(() => window.stats);
-    console.log('started', width, view, data);
     assert.ok(data.peak > 0 && data.peak <= 0.941);
     const rect = await page.locator('canvas').boundingBox();
     assert.ok(Math.abs(rect.width / rect.height - (width < 540 ? 3 / 5 : 5 / 3)) < 0.005);
@@ -80,13 +80,13 @@ try {
     const muted = await page.evaluate(() => window.stats.sources);
     assert.equal(await page.locator('#note').textContent(), '');
     await page.setViewportSize({ width: 790, height: 480 });
-    await page.waitForFunction(m => Number(document.querySelector('time').dateTime.slice(2, -1)) >= m + 8, offset);
+    await page.waitForFunction(t => Number(document.querySelector('time').dateTime.slice(2, -1)) >= t, offset + seconds + 2);
     assert.equal(await page.evaluate(() => window.stats.sources), muted);
     await button.click();
     await page.waitForFunction(m => window.stats.sources > m + 5, muted);
     assert.equal(await button.getAttribute('aria-pressed'), 'true');
     assert.deepEqual(errors, []);
-    assert.ok(data.gaps <= 1, 'Late audio packets');
+    assert.equal(data.gaps, 0, 'Late audio packets');
     if (bundled) assert.deepEqual(requests, []);
     console.log(width, height, bundled ? 'offline' : 'vite', view, data);
     await page.close();

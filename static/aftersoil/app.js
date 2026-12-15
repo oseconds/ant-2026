@@ -24,7 +24,7 @@ const earth = new Earth(/^\d{1,9}$/.test(seed) ? Number(seed) : 2026);
 const sheet = new Sheet();
 let tape, world, shown = [];
 let rotated, paint, previous, pending = 0, lastSecond = -1;
-let context, input, level, audible = false, origin, scheduled, sent;
+let context, input, level, audible = false, origin, scheduled, sent, prefill;
 const ready = [];
 const embedded = document.querySelector('#microphone')?.textContent;
 const moduleURL = embedded ? URL.createObjectURL(new Blob([embedded], { type: 'text/javascript' })) :
@@ -56,7 +56,7 @@ function showTime() {
 function receive({ data, target }) {
   if (target !== input) return;
   ready.push(data);
-  if (ready.length < (origin === undefined ? 12 : 3)) return;
+  if (ready.length < (origin === undefined ? prefill : 3)) return;
   const buffer = context.createBuffer(2, BLOCK * ready.length, RATE);
   for (const [i, frame] of ready.entries()) {
     buffer.copyToChannel(frame.l, 0, i * BLOCK);
@@ -74,7 +74,9 @@ function receive({ data, target }) {
 }
 
 function send() {
-  const frames = tape.ahead(48);
+  // The input and the display can stall independently. Leave about two
+  // seconds of material with the microphone, including on a busy plate.
+  const frames = tape.ahead(2 * HZ);
   for (const { sound } of frames) {
     if (sound.tick <= sent) continue;
     input.postMessage({ frame: sound, view: region, rotated, study });
@@ -106,6 +108,9 @@ function listen() {
   input = embedded ? new Worker(moduleURL) : new Worker(moduleURL, { type: 'module' });
   input.onmessage = receive;
   input.onerror = failed;
+  // Reconstructing many overlapping echoes costs more than a fresh start.
+  // Buffer a longer opening only when the plate is already full of ink.
+  prefill = shown.length > 60 ? 39 : 12;
   scheduled = sent = world.tick;
   send();
 }
