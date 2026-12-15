@@ -1,5 +1,13 @@
 // Observational cuts in world seconds, made after watching initial world 2026.
+// Three fixed observations of precisely the same twelve seconds.
+export const distances = {
+  detail: [743, 263, 84, 50.4],
+  seat: [691, 232, 184, 110.4],
+  field: [0, 0, 1200, 720]
+};
+
 export const pieces = {
+  ...Object.fromEntries(Object.keys(distances).map(name => [name, [[934, 946]]])),
   portrait: [[191,211],[361,366],[496,505],[560,570],[586,622]],
   left: [[590,610]],
   right: [[590,610]],
@@ -13,6 +21,7 @@ const ease = (t, lo, hi) => {
 const glass = (x, y, w) => [x - w / 2, y - w * 8 / 9, w, w * 16 / 9];
 
 export function frameAt(t, piece) {
+  if (Object.hasOwn(distances, piece)) return distances[piece];
   if (piece === 'wash') {
     // Keep both footfalls at the same coordinates through two time cuts.
     // After the ink starts to sink, let the off-screen colony come into earshot.
